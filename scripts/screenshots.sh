@@ -51,7 +51,7 @@ mkdir -p "$DIAG"
 check_alive() {
   local name=$1 pid=$2
   if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-    echo "  $name：进程 $pid 仍在运行"
+    echo "  ${name}：进程 ${pid} 仍在运行"
   else
     echo "::warning::$name 截图后应用进程 $pid 已退出"
     cp ~/Library/Logs/DiagnosticReports/Komari* "$DIAG/" 2>/dev/null || true
@@ -100,6 +100,7 @@ launch light list >/dev/null
 sleep 20
 
 diagnose detail-charts light detail-charts
+diagnose detail-ping light detail-ping
 shoot 1-list-light light list
 shoot 2-list-dark dark list
 shoot 3-detail-light light detail

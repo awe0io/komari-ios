@@ -12,6 +12,7 @@ struct NodeDetailView: View {
 
     private static let bottomID = "bottom"
     private static let historyID = "history"
+    private static let pingID = "ping"
     private static let log = Logger(subsystem: "io.awe0.komari", category: "demo")
 
     var body: some View {
@@ -35,6 +36,7 @@ struct NodeDetailView: View {
                             range: range,
                             preserveHours: model.settings?.pingRecordPreserveTime
                         )
+                        .id(Self.pingID)
                         runtime(status: status)
                         system(node: node)
                         billing(node: node)
@@ -51,13 +53,13 @@ struct NodeDetailView: View {
                     // 演示模式截图用：滚到图表或页面底部
                     guard model.isDemo else { return }
                     let screen = LaunchOptions.current.screen
-                    guard screen == .detailCharts || screen == .detailBottom else { return }
+                    guard [.detailCharts, .detailPing, .detailBottom].contains(screen) else { return }
                     try? await Task.sleep(for: .seconds(1.5))
                     Self.log.notice("demo scroll begin: \(screen.rawValue, privacy: .public)")
-                    if screen == .detailCharts {
-                        proxy.scrollTo(Self.historyID, anchor: .top)
-                    } else {
-                        proxy.scrollTo(Self.bottomID, anchor: .bottom)
+                    switch screen {
+                    case .detailCharts: proxy.scrollTo(Self.historyID, anchor: .top)
+                    case .detailPing: proxy.scrollTo(Self.pingID, anchor: .center)
+                    default: proxy.scrollTo(Self.bottomID, anchor: .bottom)
                     }
                     Self.log.notice("demo scroll end")
                 }
@@ -72,6 +74,10 @@ struct NodeDetailView: View {
                 async let past: Void = history.load(uuid: uuid, range: range, dashboard: model)
                 _ = await (latest, past)
             }
+        } else if !model.hasLoaded {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Palette.background)
         } else {
             ContentUnavailableView {
                 Label("找不到这台服务器", systemImage: "server.rack")

@@ -28,6 +28,8 @@ final class DashboardModel {
     init(instance: Instance, isDemo: Bool = false) {
         self.instance = instance
         self.isDemo = isDemo
+        // 演示数据不用等轮询，截图时页面一打开就有内容
+        if isDemo { applyDemo() }
     }
 
     // MARK: - 配置
