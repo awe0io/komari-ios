@@ -166,6 +166,13 @@ public struct PingPoint: Codable, Hashable, Sendable {
     public var value: Double
     public var client: String?
 
+    public init(taskId: Int, time: Date, value: Double, client: String? = nil) {
+        self.taskId = taskId
+        self.time = time
+        self.value = value
+        self.client = client
+    }
+
     public var isLost: Bool { value < 0 }
 }
 
@@ -270,14 +277,5 @@ public extension PingTask {
         self.interval = interval
         self.avg = avg
         self.loss = loss
-    }
-}
-
-public extension PingPoint {
-    init(taskId: Int, time: Date, value: Double, client: String? = nil) {
-        self.taskId = taskId
-        self.time = time
-        self.value = value
-        self.client = client
     }
 }
