@@ -129,6 +129,7 @@ final class AppModel {
 struct LaunchOptions {
     enum Screen: String {
         case list, detail, settings, add, empty
+        case detailCharts = "detail-charts"
         case detailBottom = "detail-bottom"
     }
 

@@ -10,6 +10,7 @@ struct NodeDetailView: View {
     @State private var range: HistoryRange = .hour1
 
     private static let bottomID = "bottom"
+    private static let historyID = "history"
 
     var body: some View {
         if let node = model.node(uuid) {
@@ -25,6 +26,7 @@ struct NodeDetailView: View {
                             range: $range,
                             ranges: HistoryRange.available(preserveHours: model.settings?.recordPreserveTime)
                         )
+                        .id(Self.historyID)
                         PingCard(
                             status: status,
                             history: history,
@@ -41,10 +43,16 @@ struct NodeDetailView: View {
                     .padding(.bottom, 28)
                 }
                 .task {
-                    // 演示模式截图用：滚到页面底部
-                    guard model.isDemo, LaunchOptions.current.screen == .detailBottom else { return }
+                    // 演示模式截图用：滚到图表或页面底部
+                    guard model.isDemo else { return }
+                    let screen = LaunchOptions.current.screen
+                    guard screen == .detailCharts || screen == .detailBottom else { return }
                     try? await Task.sleep(for: .seconds(1.5))
-                    proxy.scrollTo(Self.bottomID, anchor: .bottom)
+                    if screen == .detailCharts {
+                        proxy.scrollTo(Self.historyID, anchor: .top)
+                    } else {
+                        proxy.scrollTo(Self.bottomID, anchor: .bottom)
+                    }
                 }
             }
             .background(Palette.background)
@@ -95,48 +103,60 @@ struct NodeDetailView: View {
 
     @ViewBuilder
     private func realtime(node: Node, status: NodeStatus?) -> some View {
-        let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
         VStack(alignment: .leading, spacing: 12) {
-            LazyVGrid(columns: columns, spacing: 12) {
-                MetricTile(
-                    title: "CPU",
-                    value: KomariFormat.percent(status?.cpu ?? 0),
-                    detail: node.cpuCores.map { "\($0) 核" },
-                    fraction: (status?.cpu ?? 0) / 100
-                )
-                MetricTile(
-                    title: "内存",
-                    value: KomariFormat.percent(fraction: status?.ramFraction ?? 0),
-                    detail: usageDetail(status?.ram, status?.ramTotal ?? node.memTotal),
-                    fraction: status?.ramFraction ?? 0
-                )
-                MetricTile(
-                    title: "硬盘",
-                    value: KomariFormat.percent(fraction: status?.diskFraction ?? 0),
-                    detail: usageDetail(status?.disk, status?.diskTotal ?? node.diskTotal),
-                    fraction: status?.diskFraction ?? 0
-                )
-                MetricTile(
-                    title: "负载",
-                    value: KomariFormat.load(status?.load ?? 0),
-                    detail: "5 分钟 \(KomariFormat.load(status?.load5 ?? 0)) · 15 分钟 \(KomariFormat.load(status?.load15 ?? 0))"
-                )
-                MetricTile(
-                    title: "上传",
-                    value: KomariFormat.speed(status?.netOut ?? 0),
-                    detail: "累计 \(KomariFormat.bytes(status?.netTotalUp ?? 0))"
-                )
-                MetricTile(
-                    title: "下载",
-                    value: KomariFormat.speed(status?.netIn ?? 0),
-                    detail: "累计 \(KomariFormat.bytes(status?.netTotalDown ?? 0))"
-                )
+            Grid(horizontalSpacing: 12, verticalSpacing: 12) {
+                GridRow {
+                    MetricTile(
+                        title: "CPU",
+                        value: KomariFormat.percent(status?.cpu ?? 0),
+                        detail: node.cpuCores.map { "\($0) 核" },
+                        fraction: (status?.cpu ?? 0) / 100
+                    )
+                    MetricTile(
+                        title: "内存",
+                        value: KomariFormat.percent(fraction: status?.ramFraction ?? 0),
+                        detail: usageDetail(status?.ram, status?.ramTotal ?? node.memTotal),
+                        fraction: status?.ramFraction ?? 0
+                    )
+                }
+                GridRow {
+                    MetricTile(
+                        title: "硬盘",
+                        value: KomariFormat.percent(fraction: status?.diskFraction ?? 0),
+                        detail: usageDetail(status?.disk, status?.diskTotal ?? node.diskTotal),
+                        fraction: status?.diskFraction ?? 0
+                    )
+                    MetricTile(
+                        title: "负载",
+                        value: KomariFormat.load(status?.load ?? 0),
+                        detail: "5 分钟 \(KomariFormat.load(status?.load5 ?? 0)) · 15 分钟 \(KomariFormat.load(status?.load15 ?? 0))",
+                        fraction: loadFraction(status?.load, cores: node.cpuCores)
+                    )
+                }
+                GridRow {
+                    MetricTile(
+                        title: "上传",
+                        value: KomariFormat.speed(status?.netOut ?? 0),
+                        detail: "累计 \(KomariFormat.bytes(status?.netTotalUp ?? 0))"
+                    )
+                    MetricTile(
+                        title: "下载",
+                        value: KomariFormat.speed(status?.netIn ?? 0),
+                        detail: "累计 \(KomariFormat.bytes(status?.netTotalDown ?? 0))"
+                    )
+                }
             }
 
             if let usage = node.trafficUsage(up: status?.netTotalUp ?? 0, down: status?.netTotalDown ?? 0) {
                 TrafficCard(usage: usage)
             }
         }
+    }
+
+    /// 负载按核数折算成占用比例：负载等于核数时算满。
+    private func loadFraction(_ load: Double?, cores: Int?) -> Double? {
+        guard let load, let cores, cores > 0 else { return nil }
+        return min(load / Double(cores), 1)
     }
 
     private func usageDetail(_ used: Double?, _ total: Double?) -> String? {

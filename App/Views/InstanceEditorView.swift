@@ -218,7 +218,8 @@ struct InstanceEditorView: View {
         guard !didLoad else { return }
         didLoad = true
         guard case .edit(let id) = mode, let instance = app.instance(id) else {
-            focus = .address
+            // 演示模式截图时不弹键盘
+            if !app.isDemo { focus = .address }
             return
         }
         address = instance.url.absoluteString

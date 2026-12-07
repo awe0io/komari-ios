@@ -199,18 +199,24 @@ final class DashboardModel {
             return fields.contains { $0?.localizedCaseInsensitiveContains(keyword) == true }
         }
 
-        var order: [String] = []
+        func groupName(_ node: Node) -> String {
+            node.group?.trimmingCharacters(in: .whitespaces) ?? ""
+        }
         var buckets: [String: [Entry]] = [:]
         for entry in filtered {
-            let group = entry.node.group?.trimmingCharacters(in: .whitespaces) ?? ""
-            if buckets[group] == nil { order.append(group) }
-            buckets[group, default: []].append(entry)
+            buckets[groupName(entry.node), default: []].append(entry)
         }
-        if order.count <= 1 {
+        if buckets.count <= 1 {
             return filtered.isEmpty ? [] : [NodeGroup(title: "服务器", entries: filtered)]
         }
-        let named = order.filter { !$0.isEmpty }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-        var result = named.map { NodeGroup(title: $0, entries: buckets[$0] ?? []) }
+        // 分组的先后跟随面板里的服务器顺序（权重），没分组的放最后
+        var order: [String] = []
+        for node in nodes where !order.contains(groupName(node)) {
+            order.append(groupName(node))
+        }
+        var result = order
+            .filter { !$0.isEmpty && buckets[$0] != nil }
+            .map { NodeGroup(title: $0, entries: buckets[$0] ?? []) }
         if let ungrouped = buckets[""] {
             result.append(NodeGroup(title: "未分组", entries: ungrouped))
         }

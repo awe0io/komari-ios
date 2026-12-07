@@ -23,7 +23,22 @@ struct ServerListView: View {
                             .redacted(reason: .placeholder)
                     }
                 }
-            } else if model.nodes.isEmpty, model.error == nil {
+            } else if model.nodes.isEmpty, let error = model.error {
+                Section {
+                    ContentUnavailableView {
+                        Label("连不上面板", systemImage: "wifi.exclamationmark")
+                    } description: {
+                        Text(error.localizedDescription)
+                    } actions: {
+                        Button("重试") {
+                            Task { await model.refresh(full: true) }
+                        }
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                    }
+                }
+                .listRowBackground(Color.clear)
+            } else if model.nodes.isEmpty {
                 Section {
                     ContentUnavailableView {
                         Label("面板里还没有服务器", systemImage: "server.rack")
@@ -181,11 +196,12 @@ private struct RefreshState: View {
     let model: DashboardModel
 
     var body: some View {
-        if let error = model.error {
+        if model.error != nil {
+            // 具体原因在列表的空状态里说明，这里只提示正在重试
             HStack(spacing: 4) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                Text(model.hasLoaded && !model.nodes.isEmpty ? "连接中断，正在重试" : error.localizedDescription)
-                    .lineLimit(2)
+                Text(model.nodes.isEmpty ? "正在重试" : "连接中断，正在重试")
+                    .lineLimit(1)
             }
             .font(Typo.caption)
             .foregroundStyle(Palette.warning)

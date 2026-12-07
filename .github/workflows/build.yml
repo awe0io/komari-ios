@@ -1,9 +1,12 @@
 name: Build
 
+# 私有仓库的 macOS 构建机按 10 倍计时，所以只用一个任务，改文档不触发。
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md"]
   pull_request:
+    paths-ignore: ["**.md"]
   workflow_dispatch:
 
 concurrency:
@@ -11,36 +14,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  kit-tests:
-    name: KomariKit 单元测试
+  build:
+    name: 测试、编译、截图、打包
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: 测试
+
+      - name: KomariKit 单元测试
         working-directory: Packages/KomariKit
         run: |
           set -o pipefail
           swift test 2>&1 | tee ../../kit-tests.log
-      - name: 上传测试日志
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: kit-tests-log
-          path: kit-tests.log
-
-  app:
-    name: 编译 App、截图、打包
-    runs-on: macos-26
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: 安装 XcodeGen
-        run: brew install xcodegen
 
       - name: 生成 Xcode 工程
-        run: xcodegen generate
+        run: |
+          brew install xcodegen
+          xcodegen generate
 
       - name: 编译（模拟器）
         run: |
@@ -65,12 +55,13 @@ jobs:
           cp -R build/Komari.xcarchive/Products/Applications/Komari.app build/ipa/Payload/
           (cd build/ipa && zip -qry ../Komari-unsigned.ipa Payload)
 
-      - name: 上传编译日志
+      - name: 上传日志
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: build-logs
           path: "*.log"
+          if-no-files-found: ignore
 
       - name: 上传截图
         if: always()

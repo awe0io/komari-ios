@@ -80,7 +80,7 @@ struct RootView: View {
     private func openDemoScreen() {
         guard app.isDemo else { return }
         switch LaunchOptions.current.screen {
-        case .detail, .detailBottom: path = [DemoData.nodes[1].uuid]
+        case .detail, .detailCharts, .detailBottom: path = [DemoData.nodes[1].uuid]
         case .settings: showingSettings = true
         case .add: addingInstance = true
         case .list, .empty: break
