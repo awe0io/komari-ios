@@ -1,6 +1,5 @@
 import SwiftUI
 import KomariKit
-import os
 
 /// 一台服务器的详情：实时数据块 → 历史图表 → 延迟 → 运行状态 → 系统信息 → 账单。
 struct NodeDetailView: View {
@@ -13,7 +12,6 @@ struct NodeDetailView: View {
     private static let bottomID = "bottom"
     private static let historyID = "history"
     private static let pingID = "ping"
-    private static let log = Logger(subsystem: "io.awe0.komari", category: "demo")
 
     var body: some View {
         if let node = model.node(uuid) {
@@ -50,18 +48,21 @@ struct NodeDetailView: View {
                     .frame(maxWidth: .infinity)
                 }
                 .task {
-                    // 演示模式截图用：滚到图表或页面底部
+                    // 演示模式截图用：滚到要截的位置，再通知截图脚本
                     guard model.isDemo else { return }
                     let screen = LaunchOptions.current.screen
-                    guard [.detailCharts, .detailPing, .detailBottom].contains(screen) else { return }
-                    try? await Task.sleep(for: .seconds(1.5))
-                    Self.log.notice("demo scroll begin: \(screen.rawValue, privacy: .public)")
-                    switch screen {
-                    case .detailCharts: proxy.scrollTo(Self.historyID, anchor: .top)
-                    case .detailPing: proxy.scrollTo(Self.pingID, anchor: .center)
-                    default: proxy.scrollTo(Self.bottomID, anchor: .bottom)
+                    try? await Task.sleep(for: .seconds(1))
+                    // 构建机慢时第一次滚动可能赶在布局完成之前，再滚一次
+                    for _ in 0..<2 {
+                        switch screen {
+                        case .detailCharts: proxy.scrollTo(Self.historyID, anchor: .top)
+                        case .detailPing: proxy.scrollTo(Self.pingID, anchor: .center)
+                        case .detailBottom: proxy.scrollTo(Self.bottomID, anchor: .bottom)
+                        default: break
+                        }
+                        try? await Task.sleep(for: .seconds(0.5))
                     }
-                    Self.log.notice("demo scroll end")
+                    LaunchOptions.signalReady()
                 }
             }
             .background(Palette.background)

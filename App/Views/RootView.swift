@@ -53,6 +53,17 @@ struct RootView: View {
             }
         }
         .onAppear(perform: openDemoScreen)
+        .task {
+            // 演示模式截图用：详情页滚动完自己通知，其他页面等弹出动画结束
+            guard app.isDemo else { return }
+            switch LaunchOptions.current.screen {
+            case .detail, .detailCharts, .detailPing, .detailBottom:
+                return
+            case .list, .settings, .add, .empty:
+                try? await Task.sleep(for: .seconds(1.5))
+                LaunchOptions.signalReady()
+            }
+        }
     }
 
     @ViewBuilder

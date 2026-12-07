@@ -146,4 +146,12 @@ struct LaunchOptions {
         }
         return LaunchOptions(isDemo: isDemo, screen: screen)
     }
+
+    /// 演示页面准备好了（该滚动的也滚完了），写个标记文件，截图脚本看到它再截图。
+    /// 构建机快慢差很多，按固定时间截图有时会截到启动画面或还没滚动的页面。
+    static func signalReady() {
+        guard current.isDemo else { return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("demo-ready")
+        try? Data().write(to: url)
+    }
 }

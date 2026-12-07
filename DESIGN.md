@@ -47,4 +47,4 @@
 
 ## 演示模式
 
-启动参数 `-demo` 使用内置示例数据，`-demo-screen list|detail|detail-charts|detail-ping|detail-bottom|settings|add|empty` 直接打开某个页面（详情页的几个会自动滚到图表、延迟或底部）。CI 用它截图，评审界面时以截图为准。截图不对劲时，手动运行工作流并勾选“诊断”，会多出分时截图、主线程调用栈和日志（截图产物的 `diag/` 目录）。
+启动参数 `-demo` 使用内置示例数据，`-demo-screen list|detail|detail-charts|detail-ping|detail-bottom|settings|add|empty` 直接打开某个页面（详情页的几个会自动滚到图表、延迟或底部）。页面准备好后应用会在自己的 tmp 目录写 `demo-ready` 标记，截图脚本等到它再截，不靠固定等待时间。CI 用它截图，评审界面时以截图为准。截图不对劲时，手动运行工作流并勾选“诊断”，会多出分时截图、主线程调用栈和日志（截图产物的 `diag/` 目录）。

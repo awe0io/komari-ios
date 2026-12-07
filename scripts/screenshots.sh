@@ -43,6 +43,8 @@ xcrun simctl bootstatus "$UDID" -b
 xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiBars 3 \
   --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
 xcrun simctl install "$UDID" "$APP"
+# 应用把演示页面准备好以后会写这个文件（见 LaunchOptions.signalReady）
+MARKER="$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data)/tmp/demo-ready"
 
 DIAG="$OUT/diag"
 mkdir -p "$DIAG"
@@ -62,14 +64,29 @@ launch() {
   local appearance=$1 screen=$2
   xcrun simctl ui "$UDID" appearance "$appearance"
   xcrun simctl terminate "$UDID" "$BUNDLE_ID" 2>/dev/null || true
+  rm -f "$MARKER"
   # 输出形如 “io.awe0.komari: 12345”
   xcrun simctl launch "$UDID" "$BUNDLE_ID" -demo -demo-screen "$screen" | awk '{print $NF}'
+}
+
+# 等应用写出标记文件，最多 30 秒；再多等一会儿让动画停稳
+wait_ready() {
+  local name=$1 waited=0
+  until [ -f "$MARKER" ]; do
+    if [ $waited -ge 60 ]; then
+      echo "::warning::${name}：30 秒内应用没报告页面就绪，照常截图"
+      return
+    fi
+    sleep 0.5
+    waited=$((waited + 1))
+  done
+  sleep 1
 }
 
 shoot() {
   local name=$1 appearance=$2 screen=$3 pid
   pid=$(launch "$appearance" "$screen")
-  sleep 5
+  wait_ready "$name"
   xcrun simctl io "$UDID" screenshot "$OUT/$name.png" >/dev/null
   echo "已截图 $name"
   check_alive "$name" "$pid"
