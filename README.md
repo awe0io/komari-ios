@@ -57,3 +57,7 @@ scripts/                截图脚本、图标生成脚本
 ```
 
 界面规范见 [DESIGN.md](DESIGN.md)。
+
+## 许可证
+
+[MIT](LICENSE)。数据来自 [Komari](https://github.com/komari-monitor/komari) 面板的接口，Komari 本身也是 MIT 许可证。
