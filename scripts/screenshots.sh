@@ -99,8 +99,11 @@ diagnose() {
 launch light list >/dev/null
 sleep 20
 
-diagnose detail-charts light detail-charts
-diagnose detail-ping light detail-ping
+# 截图不对劲时，手动运行工作流并勾选“诊断”
+if [ "${DIAGNOSE:-0}" = "1" ]; then
+  diagnose detail-charts light detail-charts
+  diagnose detail-ping light detail-ping
+fi
 shoot 1-list-light light list
 shoot 2-list-dark dark list
 shoot 3-detail-light light detail

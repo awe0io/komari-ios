@@ -8,6 +8,11 @@ on:
   pull_request:
     paths-ignore: ["**.md"]
   workflow_dispatch:
+    inputs:
+      diagnose:
+        description: 截图时额外诊断详情页（分时截图、调用栈、日志）
+        type: boolean
+        default: false
 
 concurrency:
   group: build-${{ github.ref }}
@@ -43,6 +48,8 @@ jobs:
 
       - name: 截图（演示数据）
         run: scripts/screenshots.sh
+        env:
+          DIAGNOSE: ${{ inputs.diagnose && '1' || '0' }}
 
       - name: 打包未签名的 IPA
         run: |

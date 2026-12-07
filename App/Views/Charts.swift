@@ -265,9 +265,11 @@ struct TimeSeriesChart: View {
                     .foregroundStyle(Palette.separator)
                 AxisValueLabel {
                     if let number = value.as(Double.self) {
+                        // 固定最小宽度，上下两张图的绘图区左边对齐
                         Text(axisLabel(number))
                             .font(Typo.axis)
                             .foregroundStyle(Palette.tertiary)
+                            .frame(minWidth: 30, alignment: .trailing)
                     }
                 }
             }
