@@ -38,6 +38,11 @@ if [ -z "$UDID" ]; then
 fi
 echo "使用模拟器 $DEVICE_NAME ($UDID)"
 
+# CI 里先单独跑一次 “boot”：放到后台开机，和打包同时进行
+if [ "${1:-}" = "boot" ]; then
+  nohup xcrun simctl boot "$UDID" >/dev/null 2>&1 &
+  exit 0
+fi
 xcrun simctl boot "$UDID" 2>/dev/null || true
 xcrun simctl bootstatus "$UDID" -b
 xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiBars 3 \

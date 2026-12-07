@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   build:
-    name: 测试、编译、截图、打包
+    name: 测试、编译、打包、截图
     # arm64 的 macOS 构建机经常排不上队（GitHub 提示容量紧张），用 Intel 版，软件环境相同
     runs-on: macos-26-intel
     timeout-minutes: 40
@@ -46,10 +46,9 @@ jobs:
             -derivedDataPath build/sim \
             CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build-sim.log | xcbeautify --renderer github-actions
 
-      - name: 截图（演示数据）
-        run: scripts/screenshots.sh
-        env:
-          DIAGNOSE: ${{ inputs.diagnose && '1' || '0' }}
+      - name: 后台启动模拟器
+        # 开机和下一步打包同时进行，截图时不用再干等
+        run: scripts/screenshots.sh boot
 
       - name: 打包未签名的 IPA
         run: |
@@ -62,6 +61,19 @@ jobs:
           mkdir -p build/ipa/Payload
           cp -R build/Komari.xcarchive/Products/Applications/Komari.app build/ipa/Payload/
           (cd build/ipa && zip -qry ../Komari-unsigned.ipa Payload)
+
+      - name: 上传 IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Komari-unsigned-ipa
+          path: build/Komari-unsigned.ipa
+
+      - name: 截图（演示数据）
+        # 构建机偶尔慢得反常（模拟器开机十几分钟），截图单独限时，不影响前面已经上传的 IPA
+        timeout-minutes: 15
+        run: scripts/screenshots.sh
+        env:
+          DIAGNOSE: ${{ inputs.diagnose && '1' || '0' }}
 
       - name: 上传日志
         if: always()
@@ -78,9 +90,3 @@ jobs:
           name: screenshots
           path: build/screenshots
           if-no-files-found: ignore
-
-      - name: 上传 IPA
-        uses: actions/upload-artifact@v4
-        with:
-          name: Komari-unsigned-ipa
-          path: build/Komari-unsigned.ipa
