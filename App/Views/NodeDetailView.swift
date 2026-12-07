@@ -1,5 +1,6 @@
 import SwiftUI
 import KomariKit
+import os
 
 /// 一台服务器的详情：实时数据块 → 历史图表 → 延迟 → 运行状态 → 系统信息 → 账单。
 struct NodeDetailView: View {
@@ -11,6 +12,7 @@ struct NodeDetailView: View {
 
     private static let bottomID = "bottom"
     private static let historyID = "history"
+    private static let log = Logger(subsystem: "io.awe0.komari", category: "demo")
 
     var body: some View {
         if let node = model.node(uuid) {
@@ -51,11 +53,13 @@ struct NodeDetailView: View {
                     let screen = LaunchOptions.current.screen
                     guard screen == .detailCharts || screen == .detailBottom else { return }
                     try? await Task.sleep(for: .seconds(1.5))
+                    Self.log.notice("demo scroll begin: \(screen.rawValue, privacy: .public)")
                     if screen == .detailCharts {
                         proxy.scrollTo(Self.historyID, anchor: .top)
                     } else {
                         proxy.scrollTo(Self.bottomID, anchor: .bottom)
                     }
+                    Self.log.notice("demo scroll end")
                 }
             }
             .background(Palette.background)

@@ -130,7 +130,7 @@ enum DemoData {
             let time = now.addingTimeInterval(-Double(count - i) * step)
             let x = Double(i)
             let wave = sin(x / 9) * 0.5 + sin(x / 3.7) * 0.3 + sin(x / 1.3) * 0.2
-            let spike = i % 37 == 0 ? 2.2 : 1
+            let spike = i % 37 == 19 ? 2.2 : 1
             let cpu = max(0.5, spec.cpu * (1 + 0.45 * wave) * spike)
             let net = max(200, spec.speed * (1 + 0.6 * wave))
             return LoadRecord(
@@ -162,7 +162,7 @@ enum DemoData {
             for i in 0...count {
                 let x = Double(i)
                 let base = task.avg ?? 80
-                let value = base + 6 * sin(x / 6 + Double(task.id)) + (i % 23 == 0 ? 35 : 0)
+                let value = base + 6 * sin(x / 6 + Double(task.id)) + (i % 23 == 11 ? 35 : 0)
                 let lost = (task.loss ?? 0) > 0 && i % 41 == 7
                 points.append(PingPoint(
                     taskId: task.id,

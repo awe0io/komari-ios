@@ -44,16 +44,62 @@ xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifi
   --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
 xcrun simctl install "$UDID" "$APP"
 
-shoot() {
-  local name=$1 appearance=$2 screen=$3
-  xcrun simctl ui "$UDID" appearance "$appearance"
-  xcrun simctl terminate "$UDID" "$BUNDLE_ID" 2>/dev/null || true
-  xcrun simctl launch "$UDID" "$BUNDLE_ID" -demo -demo-screen "$screen"
-  sleep 5
-  xcrun simctl io "$UDID" screenshot "$OUT/$name.png"
-  echo "已截图 $name"
+DIAG="$OUT/diag"
+mkdir -p "$DIAG"
+
+# 截图后确认应用还活着；没活着就把崩溃报告收进诊断目录
+check_alive() {
+  local name=$1 pid=$2
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    echo "  $name：进程 $pid 仍在运行"
+  else
+    echo "::warning::$name 截图后应用进程 $pid 已退出"
+    cp ~/Library/Logs/DiagnosticReports/Komari* "$DIAG/" 2>/dev/null || true
+  fi
 }
 
+launch() {
+  local appearance=$1 screen=$2
+  xcrun simctl ui "$UDID" appearance "$appearance"
+  xcrun simctl terminate "$UDID" "$BUNDLE_ID" 2>/dev/null || true
+  # 输出形如 “io.awe0.komari: 12345”
+  xcrun simctl launch "$UDID" "$BUNDLE_ID" -demo -demo-screen "$screen" | awk '{print $NF}'
+}
+
+shoot() {
+  local name=$1 appearance=$2 screen=$3 pid
+  pid=$(launch "$appearance" "$screen")
+  sleep 5
+  xcrun simctl io "$UDID" screenshot "$OUT/$name.png" >/dev/null
+  echo "已截图 $name"
+  check_alive "$name" "$pid"
+}
+
+# 分几个时间点截图，卡住时抓主线程调用栈，再导出这段时间的日志
+diagnose() {
+  local name=$1 appearance=$2 screen=$3 pid
+  pid=$(launch "$appearance" "$screen")
+  sleep 1
+  xcrun simctl io "$UDID" screenshot "$DIAG/$name-1s.png" >/dev/null
+  sleep 2
+  xcrun simctl io "$UDID" screenshot "$DIAG/$name-3s.png" >/dev/null
+  sleep 5
+  xcrun simctl io "$UDID" screenshot "$DIAG/$name-8s.png" >/dev/null
+  check_alive "$name" "$pid"
+  if kill -0 "$pid" 2>/dev/null; then
+    sample "$pid" 3 -file "$DIAG/$name-sample.txt" >/dev/null 2>&1 || true
+    ps -o pid,%cpu,rss,command -p "$pid" > "$DIAG/$name-ps.txt" || true
+  fi
+  xcrun simctl spawn "$UDID" log show --last 30s --style compact \
+    --predicate 'process == "Komari"' > "$DIAG/$name-log.txt" 2>&1 || true
+  echo "已诊断 $name"
+}
+
+# 先空跑一次：首次启动比较慢，系统的欢迎通知也会在这段时间弹完
+launch light list >/dev/null
+sleep 20
+
+diagnose detail-charts light detail-charts
 shoot 1-list-light light list
 shoot 2-list-dark dark list
 shoot 3-detail-light light detail
