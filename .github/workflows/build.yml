@@ -21,7 +21,9 @@ jobs:
         run: swift --version
       - name: 测试
         working-directory: Packages/KomariKit
-        run: swift test 2>&1 | tee ../../kit-tests.log
+        run: |
+          set -o pipefail
+          swift test 2>&1 | tee ../../kit-tests.log
       - name: 上传测试日志
         if: always()
         uses: actions/upload-artifact@v4
