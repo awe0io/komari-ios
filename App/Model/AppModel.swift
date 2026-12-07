@@ -1,0 +1,147 @@
+import Foundation
+import Observation
+import KomariKit
+
+/// App 级别的状态：面板列表、当前面板、每个面板的实时数据。
+@Observable
+@MainActor
+final class AppModel {
+    private(set) var instances: [Instance] = []
+    private(set) var selectedID: UUID?
+    /// 刚删除、还可以撤销的面板。
+    private(set) var pendingDeletion: Instance?
+
+    let isDemo: Bool
+
+    @ObservationIgnored private var dashboards: [UUID: DashboardModel] = [:]
+    @ObservationIgnored private var purgeTask: Task<Void, Never>?
+    @ObservationIgnored private let defaults = UserDefaults.standard
+
+    private static let instancesKey = "instances.v1"
+    private static let selectedKey = "selectedInstance.v1"
+
+    init(launch: LaunchOptions = .current) {
+        isDemo = launch.isDemo
+        if launch.isDemo {
+            Keychain.isDisabled = true
+            if launch.screen != .empty {
+                instances = [DemoData.instance]
+                selectedID = DemoData.instance.id
+            }
+        } else {
+            load()
+        }
+    }
+
+    var selected: Instance? {
+        instances.first { $0.id == selectedID } ?? instances.first
+    }
+
+    func instance(_ id: UUID) -> Instance? {
+        instances.first { $0.id == id }
+    }
+
+    func dashboard(for instance: Instance) -> DashboardModel {
+        if let existing = dashboards[instance.id] { return existing }
+        let model = DashboardModel(instance: instance, isDemo: isDemo)
+        dashboards[instance.id] = model
+        return model
+    }
+
+    // MARK: - 修改
+
+    func select(_ id: UUID) {
+        guard instances.contains(where: { $0.id == id }) else { return }
+        selectedID = id
+        save()
+    }
+
+    func add(_ instance: Instance) {
+        instances.append(instance)
+        selectedID = instance.id
+        save()
+    }
+
+    /// 改名字、地址、登录方式。已经在跑的实时数据会用新配置重新拉一次。
+    func update(_ instance: Instance) {
+        guard let index = instances.firstIndex(where: { $0.id == instance.id }) else { return }
+        guard instances[index] != instance else { return }
+        instances[index] = instance
+        dashboards[instance.id]?.apply(instance)
+        save()
+    }
+
+    /// 直接删除，4 秒内可以撤销；过了时间才清掉钥匙串里的密钥。
+    func remove(_ id: UUID) {
+        guard let index = instances.firstIndex(where: { $0.id == id }) else { return }
+        finishPendingDeletion()
+        let removed = instances.remove(at: index)
+        dashboards[id] = nil
+        if selectedID == id { selectedID = instances.first?.id }
+        pendingDeletion = removed
+        save()
+
+        purgeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            self?.finishPendingDeletion()
+        }
+    }
+
+    func undoRemove() {
+        guard let instance = pendingDeletion else { return }
+        purgeTask?.cancel()
+        pendingDeletion = nil
+        instances.append(instance)
+        if selectedID == nil { selectedID = instance.id }
+        save()
+    }
+
+    private func finishPendingDeletion() {
+        purgeTask?.cancel()
+        purgeTask = nil
+        pendingDeletion?.removeSecrets()
+        pendingDeletion = nil
+    }
+
+    // MARK: - 存储
+
+    private func load() {
+        if let data = defaults.data(forKey: Self.instancesKey),
+           let saved = try? JSONDecoder().decode([Instance].self, from: data) {
+            instances = saved
+        }
+        if let raw = defaults.string(forKey: Self.selectedKey) {
+            selectedID = UUID(uuidString: raw)
+        }
+    }
+
+    private func save() {
+        guard !isDemo else { return }
+        if let data = try? JSONEncoder().encode(instances) {
+            defaults.set(data, forKey: Self.instancesKey)
+        }
+        defaults.set(selectedID?.uuidString, forKey: Self.selectedKey)
+    }
+}
+
+/// 启动参数。`-demo` 用内置的示例数据，CI 截图用；`-demo-screen <名字>` 直接打开某个页面。
+struct LaunchOptions {
+    enum Screen: String {
+        case list, detail, settings, add, empty
+        case detailBottom = "detail-bottom"
+    }
+
+    var isDemo: Bool
+    var screen: Screen
+
+    static var current: LaunchOptions {
+        let arguments = ProcessInfo.processInfo.arguments
+        let isDemo = arguments.contains("-demo")
+        var screen = Screen.list
+        if let index = arguments.firstIndex(of: "-demo-screen"), index + 1 < arguments.count {
+            screen = Screen(rawValue: arguments[index + 1]) ?? .list
+        }
+        return LaunchOptions(isDemo: isDemo, screen: screen)
+    }
+}

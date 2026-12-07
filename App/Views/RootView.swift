@@ -1,0 +1,95 @@
+import SwiftUI
+import KomariKit
+
+/// 顶层：没有面板时显示空状态；有面板时显示当前面板的服务器列表，并在前台时轮询实时数据。
+struct RootView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(PrefKey.refreshInterval) private var interval = RefreshInterval.defaultValue
+
+    @State private var path: [String] = []
+    @State private var showingSettings = false
+    @State private var addingInstance = false
+    /// 从列表里的“需要重新登录”提示打开的编辑页。
+    @State private var reloginInstance: Instance?
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            content
+                .navigationDestination(for: String.self) { uuid in
+                    if let instance = app.selected {
+                        NodeDetailView(model: app.dashboard(for: instance), uuid: uuid)
+                    }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            showingSettings = true
+                        } label: {
+                            Image(systemName: "gearshape")
+                        }
+                        .accessibilityLabel("设置")
+                    }
+                }
+        }
+        .task(id: PollingKey(instanceID: app.selected?.id, isActive: scenePhase == .active, interval: interval)) {
+            guard scenePhase == .active, let instance = app.selected else { return }
+            await app.dashboard(for: instance).run(interval: interval)
+        }
+        .onChange(of: app.selected?.id) {
+            path = []
+        }
+        .sheet(isPresented: $showingSettings) {
+            SettingsView()
+        }
+        .sheet(isPresented: $addingInstance) {
+            NavigationStack {
+                InstanceEditorView(mode: .add)
+            }
+        }
+        .sheet(item: $reloginInstance) { instance in
+            NavigationStack {
+                InstanceEditorView(mode: .edit(instance.id))
+            }
+        }
+        .onAppear(perform: openDemoScreen)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let instance = app.selected {
+            ServerListView(model: app.dashboard(for: instance)) {
+                reloginInstance = instance
+            }
+        } else {
+            ContentUnavailableView {
+                Label("还没有添加面板", systemImage: "server.rack")
+            } description: {
+                Text("添加你的 Komari 面板地址，就能在这里看服务器状态。")
+            } actions: {
+                Button("添加面板") { addingInstance = true }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
+            }
+            .navigationTitle("Komari")
+        }
+    }
+
+    /// 演示模式下按启动参数直接打开某个页面，CI 截图用。
+    private func openDemoScreen() {
+        guard app.isDemo else { return }
+        switch LaunchOptions.current.screen {
+        case .detail, .detailBottom: path = [DemoData.nodes[1].uuid]
+        case .settings: showingSettings = true
+        case .add: addingInstance = true
+        case .list, .empty: break
+        }
+    }
+}
+
+private struct PollingKey: Equatable {
+    var instanceID: UUID?
+    var isActive: Bool
+    var interval: Double
+}

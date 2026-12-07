@@ -222,3 +222,62 @@ public struct Me: Codable, Hashable, Sendable {
 
     public var isLoggedIn: Bool { loggedIn ?? false }
 }
+
+// MARK: - 公开构造（App 的演示数据和预览要用）
+
+public extension PingSummary {
+    init(name: String? = nil, latest: Double? = nil, avg: Double? = nil, loss: Double? = nil, min: Double? = nil, max: Double? = nil) {
+        self.name = name
+        self.latest = latest
+        self.avg = avg
+        self.loss = loss
+        self.min = min
+        self.max = max
+    }
+}
+
+public extension LoadRecord {
+    init(
+        client: String? = nil,
+        time: Date,
+        cpu: Double? = nil,
+        ram: Double? = nil,
+        load: Double? = nil,
+        disk: Double? = nil,
+        netIn: Double? = nil,
+        netOut: Double? = nil,
+        connections: Double? = nil,
+        connectionsUdp: Double? = nil
+    ) {
+        self.client = client
+        self.time = time
+        self.cpu = cpu
+        self.ram = ram
+        self.load = load
+        self.disk = disk
+        self.netIn = netIn
+        self.netOut = netOut
+        self.connections = connections
+        self.connectionsUdp = connectionsUdp
+    }
+}
+
+public extension PingTask {
+    init(id: Int, name: String? = nil, type: String? = nil, interval: Int? = nil, avg: Double? = nil, loss: Double? = nil) {
+        self.id = id
+        self.name = name
+        self.type = type
+        self.interval = interval
+        self.avg = avg
+        self.loss = loss
+    }
+}
+
+public extension PingPoint {
+    init(taskId: Int, time: Date, value: Double, client: String? = nil) {
+        self.taskId = taskId
+        self.time = time
+        self.value = value
+        self.client = client
+    }
+}

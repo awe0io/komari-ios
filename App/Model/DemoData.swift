@@ -1,0 +1,177 @@
+import Foundation
+import KomariKit
+
+/// 演示模式的示例数据（`-demo` 启动参数），用来在没有面板的环境里截图和预览。
+enum DemoData {
+    static let instance = Instance(
+        id: UUID(uuidString: "00000000-0000-4000-8000-000000000001")!,
+        name: "我的面板",
+        url: URL(string: "https://status.example.com")!,
+        auth: .apiKey
+    )
+
+    static let settings = PublicSettings(sitename: "Komari", recordPreserveTime: 720, pingRecordPreserveTime: 24)
+    static let version = VersionInfo(version: "1.6.2")
+
+    private struct Spec {
+        var id: String
+        var name: String
+        var region: String
+        var group: String
+        var arch: String
+        var cpuName: String
+        var cores: Int
+        var memGB: Double
+        var diskGB: Double
+        var cpu: Double
+        var mem: Double
+        var disk: Double
+        var online: Bool
+        var uptimeDays: Double
+        var speed: Double
+        var trafficLimitTB: Double = 0
+        var trafficType = "max"
+        var price: Double = 0
+        var expiresInDays: Double?
+    }
+
+    private static let specs: [Spec] = [
+        Spec(id: "demo-tokyo", name: "东京 ARM", region: "🇯🇵", group: "生产", arch: "arm64",
+             cpuName: "Neoverse-N1", cores: 4, memGB: 24, diskGB: 145, cpu: 12, mem: 0.38, disk: 0.43,
+             online: true, uptimeDays: 18.4, speed: 180_000, trafficLimitTB: 10, trafficType: "up"),
+        Spec(id: "demo-hongkong", name: "香港 CN2", region: "🇭🇰", group: "生产", arch: "amd64",
+             cpuName: "AMD EPYC 7551 32-Core Processor", cores: 2, memGB: 2, diskGB: 40, cpu: 34, mem: 0.74, disk: 0.58,
+             online: true, uptimeDays: 41.2, speed: 1_400_000, trafficLimitTB: 1, trafficType: "sum",
+             price: 7.99, expiresInDays: 23),
+        Spec(id: "demo-la", name: "洛杉矶", region: "🇺🇸", group: "备用", arch: "amd64",
+             cpuName: "Intel Xeon E5-2680 v4", cores: 1, memGB: 1, diskGB: 20, cpu: 6, mem: 0.93, disk: 0.31,
+             online: true, uptimeDays: 2.1, speed: 24_000),
+        Spec(id: "demo-frankfurt", name: "法兰克福", region: "🇩🇪", group: "备用", arch: "amd64",
+             cpuName: "AMD Ryzen 9 7950X3D", cores: 8, memGB: 16, diskGB: 480, cpu: 3, mem: 0.21, disk: 0.12,
+             online: true, uptimeDays: 96.7, speed: 9_000),
+        Spec(id: "demo-singapore", name: "新加坡", region: "🇸🇬", group: "备用", arch: "arm64",
+             cpuName: "Ampere Altra", cores: 2, memGB: 12, diskGB: 50, cpu: 0, mem: 0.2, disk: 0.4,
+             online: false, uptimeDays: 0, speed: 0),
+    ]
+
+    private static let gb = 1024.0 * 1024 * 1024
+    private static let tb = gb * 1024
+
+    static let nodes: [Node] = specs.enumerated().map { index, spec in
+        var node = Node(uuid: spec.id, name: spec.name)
+        node.region = spec.region
+        node.group = spec.group
+        node.arch = spec.arch
+        node.cpuName = spec.cpuName
+        node.cpuCores = spec.cores
+        node.os = spec.arch == "arm64" ? "Ubuntu 24.04.5 LTS" : "Debian GNU/Linux 12 (bookworm)"
+        node.kernelVersion = spec.arch == "arm64" ? "6.8.0-1017-oracle" : "6.1.0-28-amd64"
+        node.virtualization = "kvm"
+        node.gpuName = "None"
+        node.memTotal = spec.memGB * gb
+        node.diskTotal = spec.diskGB * gb
+        node.swapTotal = 0
+        node.weight = index
+        node.trafficLimit = spec.trafficLimitTB * tb
+        node.trafficLimitType = spec.trafficType
+        node.price = spec.price
+        node.currency = "$"
+        node.billingCycle = spec.price > 0 ? 30 : 0
+        node.autoRenewal = spec.price > 0
+        node.expiredAt = spec.expiresInDays.map { Date().addingTimeInterval($0 * 86_400) }
+        return node
+    }
+
+    /// 每次调用略有起伏，看起来像实时数据。
+    static func statuses(at date: Date = Date()) -> [String: NodeStatus] {
+        var result: [String: NodeStatus] = [:]
+        let t = date.timeIntervalSince1970
+        for (index, spec) in specs.enumerated() {
+            var status = NodeStatus(client: spec.id)
+            status.online = spec.online
+            status.time = date
+            let wobble = sin(t / 7 + Double(index)) * 0.5 + 0.5
+            status.cpu = spec.online ? spec.cpu * (0.8 + 0.4 * wobble) : 0
+            status.ramTotal = spec.memGB * gb
+            status.ram = spec.memGB * gb * spec.mem
+            status.diskTotal = spec.diskGB * gb
+            status.disk = spec.diskGB * gb * spec.disk
+            status.swap = 0
+            status.swapTotal = 0
+            status.load = spec.online ? Double(spec.cores) * spec.cpu / 100 * (0.9 + 0.2 * wobble) : 0
+            status.load5 = (status.load ?? 0) * 0.92
+            status.load15 = (status.load ?? 0) * 0.85
+            status.netIn = spec.online ? spec.speed * (0.6 + 0.8 * wobble) : 0
+            status.netOut = spec.online ? spec.speed * (0.4 + 0.6 * (1 - wobble)) : 0
+            status.netTotalUp = spec.trafficLimitTB > 0 ? spec.trafficLimitTB * tb * (index == 1 ? 0.36 : 0.08) : 85 * gb
+            status.netTotalDown = spec.trafficLimitTB > 0 ? spec.trafficLimitTB * tb * (index == 1 ? 0.41 : 0.11) : 120 * gb
+            status.process = spec.online ? Double(120 + index * 61) : 0
+            status.connections = spec.online ? Double(40 + index * 23) : 0
+            status.connectionsUdp = spec.online ? Double(6 + index * 3) : 0
+            status.uptime = spec.uptimeDays * 86_400
+            if spec.online {
+                status.ping = [
+                    "1": PingSummary(name: "电信", latest: 62 + Double(index) * 31, avg: 60 + Double(index) * 30, loss: index == 1 ? 0.6 : 0),
+                    "2": PingSummary(name: "联通", latest: 75 + Double(index) * 28, avg: 74 + Double(index) * 28, loss: 0),
+                    "3": PingSummary(name: "移动", latest: 48 + Double(index) * 35, avg: 50 + Double(index) * 34, loss: index == 2 ? 2.4 : 0),
+                ]
+            }
+            result[spec.id] = status
+        }
+        return result
+    }
+
+    static func loadHistory(uuid: String, hours: Int, now: Date = Date()) -> [LoadRecord] {
+        guard let index = specs.firstIndex(where: { $0.id == uuid }), specs[index].online else { return [] }
+        let spec = specs[index]
+        let step: TimeInterval = hours <= 1 ? 60 : hours <= 24 ? 300 : 3600
+        let count = Int(Double(hours) * 3600 / step)
+        return (0...count).map { i in
+            let time = now.addingTimeInterval(-Double(count - i) * step)
+            let x = Double(i)
+            let wave = sin(x / 9) * 0.5 + sin(x / 3.7) * 0.3 + sin(x / 1.3) * 0.2
+            let spike = i % 37 == 0 ? 2.2 : 1
+            let cpu = max(0.5, spec.cpu * (1 + 0.45 * wave) * spike)
+            let net = max(200, spec.speed * (1 + 0.6 * wave))
+            return LoadRecord(
+                client: uuid,
+                time: time,
+                cpu: min(cpu, 100),
+                ram: spec.memGB * gb * min(spec.mem * (1 + 0.05 * wave), 0.99),
+                load: Double(spec.cores) * cpu / 100,
+                disk: spec.diskGB * gb * spec.disk,
+                netIn: net,
+                netOut: net * (0.55 + 0.2 * sin(x / 5)),
+                connections: 40 + Double(index * 23) + 12 * wave,
+                connectionsUdp: 6 + Double(index * 3) + 2 * wave
+            )
+        }
+    }
+
+    static func pingHistory(uuid: String, hours: Int, now: Date = Date()) -> PingHistory {
+        guard let index = specs.firstIndex(where: { $0.id == uuid }), specs[index].online else { return PingHistory() }
+        let tasks = [
+            PingTask(id: 1, name: "电信", type: "icmp", interval: 60, avg: 60 + Double(index) * 30, loss: index == 1 ? 0.6 : 0),
+            PingTask(id: 2, name: "联通", type: "icmp", interval: 60, avg: 74 + Double(index) * 28, loss: 0),
+            PingTask(id: 3, name: "移动", type: "icmp", interval: 60, avg: 50 + Double(index) * 34, loss: index == 2 ? 2.4 : 0),
+        ]
+        let step: TimeInterval = hours <= 1 ? 60 : 300
+        let count = Int(Double(hours) * 3600 / step)
+        var points: [PingPoint] = []
+        for task in tasks {
+            for i in 0...count {
+                let x = Double(i)
+                let base = task.avg ?? 80
+                let value = base + 6 * sin(x / 6 + Double(task.id)) + (i % 23 == 0 ? 35 : 0)
+                let lost = (task.loss ?? 0) > 0 && i % 41 == 7
+                points.append(PingPoint(
+                    taskId: task.id,
+                    time: now.addingTimeInterval(-Double(count - i) * step),
+                    value: lost ? -1 : value,
+                    client: uuid
+                ))
+            }
+        }
+        return PingHistory(records: points, tasks: tasks)
+    }
+}
