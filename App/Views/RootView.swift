@@ -7,7 +7,8 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(PrefKey.refreshInterval) private var interval = RefreshInterval.defaultValue
 
-    @State private var path: [String] = []
+    /// 演示模式要截详情页时，一启动就停在详情页，不走推入动画（动画期间的滚动会被吞掉）。
+    @State private var path: [String] = LaunchOptions.current.opensDetail ? [DemoData.nodes[1].uuid] : []
     @State private var showingSettings = false
     @State private var addingInstance = false
     /// 从列表里的“需要重新登录”提示打开的编辑页。
@@ -56,13 +57,9 @@ struct RootView: View {
         .task {
             // 演示模式截图用：详情页滚动完自己通知，其他页面等弹出动画结束
             guard app.isDemo else { return }
-            switch LaunchOptions.current.screen {
-            case .detail, .detailCharts, .detailPing, .detailBottom:
-                return
-            case .list, .settings, .add, .empty:
-                try? await Task.sleep(for: .seconds(1.5))
-                LaunchOptions.signalReady()
-            }
+            guard !LaunchOptions.current.opensDetail else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            LaunchOptions.signalReady()
         }
     }
 
@@ -91,10 +88,9 @@ struct RootView: View {
     private func openDemoScreen() {
         guard app.isDemo else { return }
         switch LaunchOptions.current.screen {
-        case .detail, .detailCharts, .detailPing, .detailBottom: path = [DemoData.nodes[1].uuid]
         case .settings: showingSettings = true
         case .add: addingInstance = true
-        case .list, .empty: break
+        case .list, .empty, .detail, .detailCharts, .detailPing, .detailBottom: break
         }
     }
 }

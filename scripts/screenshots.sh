@@ -63,20 +63,18 @@ check_alive() {
 launch() {
   local appearance=$1 screen=$2
   xcrun simctl ui "$UDID" appearance "$appearance"
+  sleep 1
   xcrun simctl terminate "$UDID" "$BUNDLE_ID" 2>/dev/null || true
   rm -f "$MARKER"
   # 输出形如 “io.awe0.komari: 12345”
   xcrun simctl launch "$UDID" "$BUNDLE_ID" -demo -demo-screen "$screen" | awk '{print $NF}'
 }
 
-# 等应用写出标记文件，最多 30 秒；再多等一会儿让动画停稳
+# 等应用写出标记文件，最多 20 秒；等到了再多等一会儿让动画停稳
 wait_ready() {
-  local name=$1 waited=0
+  local waited=0
   until [ -f "$MARKER" ]; do
-    if [ $waited -ge 60 ]; then
-      echo "::warning::${name}：30 秒内应用没报告页面就绪，照常截图"
-      return
-    fi
+    [ $waited -ge 40 ] && return 1
     sleep 0.5
     waited=$((waited + 1))
   done
@@ -84,9 +82,13 @@ wait_ready() {
 }
 
 shoot() {
-  local name=$1 appearance=$2 screen=$3 pid
-  pid=$(launch "$appearance" "$screen")
-  wait_ready "$name"
+  local name=$1 appearance=$2 screen=$3 pid attempt
+  for attempt in 1 2 3; do
+    pid=$(launch "$appearance" "$screen")
+    wait_ready && break
+    # 构建机很慢时应用偶尔迟迟画不出第一帧，屏幕上还是启动画面或系统快照
+    echo "::warning::${name}：第 ${attempt} 次启动 20 秒内没报告页面就绪"
+  done
   xcrun simctl io "$UDID" screenshot "$OUT/$name.png" >/dev/null
   echo "已截图 $name"
   check_alive "$name" "$pid"

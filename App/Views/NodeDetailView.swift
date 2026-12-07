@@ -52,8 +52,8 @@ struct NodeDetailView: View {
                     guard model.isDemo else { return }
                     let screen = LaunchOptions.current.screen
                     try? await Task.sleep(for: .seconds(1))
-                    // 构建机慢时第一次滚动可能赶在布局完成之前，再滚一次
-                    for _ in 0..<2 {
+                    // 构建机慢时前几次滚动可能赶在布局完成之前被忽略；滚到同一处是幂等的，多滚几次
+                    for _ in 0..<4 {
                         switch screen {
                         case .detailCharts: proxy.scrollTo(Self.historyID, anchor: .top)
                         case .detailPing: proxy.scrollTo(Self.pingID, anchor: .center)
