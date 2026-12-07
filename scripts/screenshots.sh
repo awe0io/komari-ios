@@ -12,15 +12,22 @@ UDID=$(xcrun simctl list devices available -j | python3 -c '
 import json, re, sys
 name = sys.argv[1]
 devices = json.load(sys.stdin)["devices"]
-best = None
+exact, fallback = None, None
 for runtime, items in devices.items():
     m = re.search(r"iOS-(\d+)-(\d+)", runtime)
     if not m:
         continue
     version = (int(m.group(1)), int(m.group(2)))
     for d in items:
-        if d["name"] == name and (best is None or version > best[0]):
-            best = (version, d["udid"])
+        if d["name"] == name and (exact is None or version > exact[0]):
+            exact = (version, d["udid"])
+        # 没有指定机型时，退而求其次用最新系统上的 iPhone Pro
+        pro = re.fullmatch(r"iPhone (\d+) Pro", d["name"])
+        if pro:
+            key = (version, int(pro.group(1)))
+            if fallback is None or key > fallback[0]:
+                fallback = (key, d["udid"])
+best = exact or fallback
 print(best[1] if best else "")
 ' "$DEVICE_NAME")
 

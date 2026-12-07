@@ -41,6 +41,9 @@ struct NodeDetailView: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 4)
                     .padding(.bottom, 28)
+                    // iPad 上不要把数据块拉得太宽
+                    .frame(maxWidth: 720)
+                    .frame(maxWidth: .infinity)
                 }
                 .task {
                     // 演示模式截图用：滚到图表或页面底部
