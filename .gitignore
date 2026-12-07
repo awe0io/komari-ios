@@ -1,0 +1,15 @@
+# Xcode
+*.xcodeproj
+App/Info.plist
+build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+
+# SwiftPM
+.build/
+.swiftpm/
+Packages/*/.build/
+Packages/*/Package.resolved
+
+.DS_Store

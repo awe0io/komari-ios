@@ -1,0 +1,200 @@
+import XCTest
+@testable import KomariKit
+
+final class DateTests: XCTestCase {
+    func testNanosecondFraction() throws {
+        let date = try XCTUnwrap(KomariDate.parse("2026-12-07T17:42:40.767691648Z"))
+        XCTAssertEqual(date.timeIntervalSince1970, 1_796_665_360.767_691_648, accuracy: 0.000_01)
+    }
+
+    func testWithoutFraction() {
+        XCTAssertEqual(KomariDate.parse("1970-01-01T00:00:00Z")?.timeIntervalSince1970, 0)
+        XCTAssertEqual(KomariDate.parse("2000-03-01T00:00:00Z")?.timeIntervalSince1970, 951_868_800)
+    }
+
+    func testOffsets() {
+        XCTAssertEqual(KomariDate.parse("2026-12-08T01:42:40+08:00"), KomariDate.parse("2026-12-07T17:42:40Z"))
+        XCTAssertEqual(KomariDate.parse("2026-12-07T12:42:40-0500"), KomariDate.parse("2026-12-07T17:42:40Z"))
+        XCTAssertEqual(KomariDate.parse("2026-12-07 17:42:40"), KomariDate.parse("2026-12-07T17:42:40Z"))
+    }
+
+    func testZeroTimeIsNotMeaningful() throws {
+        let zero = try XCTUnwrap(KomariDate.parse("0001-01-01T00:00:00Z"))
+        XCTAssertFalse(zero.isMeaningful)
+        XCTAssertTrue(try XCTUnwrap(KomariDate.parse("2027-01-01T00:00:00Z")).isMeaningful)
+    }
+
+    func testGarbage() {
+        XCTAssertNil(KomariDate.parse(""))
+        XCTAssertNil(KomariDate.parse("yesterday"))
+        XCTAssertNil(KomariDate.parse("2026-13-01T00:00:00Z"))
+        XCTAssertNil(KomariDate.parse("2026-12-07T17:42:40Q"))
+    }
+}
+
+final class FormatTests: XCTestCase {
+    func testBytes() {
+        XCTAssertEqual(KomariFormat.bytes(0), "0 B")
+        XCTAssertEqual(KomariFormat.bytes(512), "512 B")
+        XCTAssertEqual(KomariFormat.bytes(1536), "1.50 KB")
+        XCTAssertEqual(KomariFormat.bytes(13_709), "13.4 KB")
+        XCTAssertEqual(KomariFormat.bytes(25_137_184_768), "23.4 GB")
+        XCTAssertEqual(KomariFormat.bytes(155_929_832_448), "145 GB")
+        XCTAssertEqual(KomariFormat.bytes(10_995_116_277_760), "10.0 TB")
+        XCTAssertEqual(KomariFormat.bytes(-5), "0 B")
+        XCTAssertEqual(KomariFormat.speed(8511), "8.31 KB/s")
+    }
+
+    func testPercent() {
+        XCTAssertEqual(KomariFormat.percent(6.407), "6.4%")
+        XCTAssertEqual(KomariFormat.percent(45.24), "45.2%")
+        XCTAssertEqual(KomariFormat.percent(99.97), "100%")
+        XCTAssertEqual(KomariFormat.percent(130), "100%")
+        XCTAssertEqual(KomariFormat.percent(fraction: 0.5), "50.0%")
+        XCTAssertEqual(KomariFormat.percent(.nan), "–")
+    }
+
+    func testDuration() {
+        XCTAssertEqual(KomariFormat.duration(30), "不到 1 分钟")
+        XCTAssertEqual(KomariFormat.duration(12 * 60), "12 分钟")
+        XCTAssertEqual(KomariFormat.duration(3600), "1 小时")
+        XCTAssertEqual(KomariFormat.duration(44_693), "12 小时 24 分钟")
+        XCTAssertEqual(KomariFormat.duration(1_598_603), "18 天 12 小时")
+        XCTAssertEqual(KomariFormat.duration(86_400 * 3), "3 天")
+        XCTAssertEqual(KomariFormat.shortDuration(1_598_603), "18 天")
+        XCTAssertEqual(KomariFormat.shortDuration(44_693), "12 小时")
+    }
+
+    func testOthers() {
+        XCTAssertEqual(KomariFormat.latency(94.4), "94 ms")
+        XCTAssertEqual(KomariFormat.latency(-1), "超时")
+        XCTAssertEqual(KomariFormat.load(0.6), "0.60")
+        XCTAssertEqual(KomariFormat.count(87), "87")
+        XCTAssertEqual(KomariFormat.price(5.5, currency: "¥"), "¥5.50")
+        XCTAssertEqual(KomariFormat.price(5.5, currency: ""), "$5.50")
+        XCTAssertEqual(KomariFormat.billingCycle(days: 30), "月")
+        XCTAssertEqual(KomariFormat.billingCycle(days: 365), "年")
+        XCTAssertEqual(KomariFormat.billingCycle(days: 45), "45 天")
+        XCTAssertEqual(KomariFormat.billingCycle(days: -1), "一次性")
+    }
+}
+
+final class AddressTests: XCTestCase {
+    private func strings(_ input: String) -> [String] {
+        KomariAddress.candidates(from: input).map(\.absoluteString)
+    }
+
+    func testSchemeGiven() {
+        XCTAssertEqual(strings("https://status.example.com/"), ["https://status.example.com"])
+        XCTAssertEqual(strings("HTTP://10.0.0.2:25774"), ["http://10.0.0.2:25774"])
+    }
+
+    func testNoScheme() {
+        XCTAssertEqual(strings(" status.example.com "), ["https://status.example.com", "http://status.example.com"])
+    }
+
+    func testCleansUpPastedWebAddresses() {
+        XCTAssertEqual(strings("https://status.example.com/admin/"), ["https://status.example.com"])
+        XCTAssertEqual(strings("https://status.example.com/#/instance/abc"), ["https://status.example.com"])
+        XCTAssertEqual(strings("https://example.com/komari/?x=1"), ["https://example.com/komari"])
+    }
+
+    func testRejects() {
+        XCTAssertEqual(strings(""), [])
+        XCTAssertEqual(strings("ftp://example.com"), [])
+        XCTAssertEqual(strings("not an address"), [])
+        XCTAssertEqual(strings("https://"), [])
+    }
+
+    func testDisplay() {
+        XCTAssertEqual(KomariAddress.display(URL(string: "http://10.0.0.2:25774")!), "10.0.0.2:25774")
+        XCTAssertEqual(KomariAddress.display(URL(string: "https://example.com/komari")!), "example.com/komari")
+    }
+}
+
+final class TrafficTests: XCTestCase {
+    private func node(limit: Double?, type: String?) -> Node {
+        var node = Node(uuid: "x", name: "x")
+        node.trafficLimit = limit
+        node.trafficLimitType = type
+        return node
+    }
+
+    func testKinds() {
+        XCTAssertEqual(node(limit: 100, type: "sum").trafficUsage(up: 10, down: 30)?.used, 40)
+        XCTAssertEqual(node(limit: 100, type: "max").trafficUsage(up: 10, down: 30)?.used, 30)
+        XCTAssertEqual(node(limit: 100, type: "min").trafficUsage(up: 10, down: 30)?.used, 10)
+        XCTAssertEqual(node(limit: 100, type: "up").trafficUsage(up: 10, down: 30)?.used, 10)
+        XCTAssertEqual(node(limit: 100, type: "down").trafficUsage(up: 10, down: 30)?.used, 30)
+        XCTAssertEqual(node(limit: 100, type: nil).trafficUsage(up: 10, down: 30)?.used, 30)
+        XCTAssertEqual(node(limit: 100, type: "sum").trafficUsage(up: 100, down: 30)?.fraction, 1)
+    }
+
+    func testNoLimit() {
+        XCTAssertNil(node(limit: 0, type: "sum").trafficUsage(up: 1, down: 1))
+        XCTAssertNil(node(limit: nil, type: nil).trafficUsage(up: 1, down: 1))
+    }
+}
+
+final class HistoryTests: XCTestCase {
+    func testAvailableRanges() {
+        XCTAssertEqual(HistoryRange.available(preserveHours: 24), [.hour1, .hours6, .hours12, .day1])
+        XCTAssertEqual(HistoryRange.available(preserveHours: 720).last, .days30)
+        XCTAssertEqual(HistoryRange.available(preserveHours: nil).count, 4)
+        XCTAssertEqual(HistoryRange.available(preserveHours: 0).count, 4)
+    }
+
+    private func records() -> [LoadRecord] {
+        let decoder = JSONDecoder.komari()
+        let data = Data(#"""
+        [{"time":"2026-12-07T16:47:00Z","cpu":5,"ram":512,"ram_total":0,"disk":25,"disk_total":100,"net_in":10,"net_out":20,"connections":3,"connections_udp":1,"load":0.5},
+         {"time":"2026-12-07T16:48:00Z","cpu":7,"ram":256,"ram_total":0,"disk":50,"disk_total":100,"net_in":30,"net_out":40,"connections":4,"connections_udp":2,"load":0.7}]
+        """#.utf8)
+        return try! decoder.decode([LoadRecord].self, from: data)
+    }
+
+    func testMemoryUsesNodeTotalWhenRecordHasNone() {
+        var node = Node(uuid: "x")
+        node.memTotal = 1024
+        let points = LoadMetric.ram.points(from: records(), node: node)
+        XCTAssertEqual(points.map(\.value), [50, 25])
+        XCTAssertTrue(LoadMetric.ram.points(from: records(), node: nil).isEmpty)
+    }
+
+    func testTwoSeriesMetrics() {
+        let network = LoadMetric.network.points(from: records(), node: nil)
+        XCTAssertEqual(network.filter { $0.series == "下载" }.map(\.value), [10, 30])
+        XCTAssertEqual(network.filter { $0.series == "上传" }.map(\.value), [20, 40])
+
+        let connections = LoadMetric.connections.points(from: records(), node: nil)
+        XCTAssertEqual(connections.filter { $0.series == "UDP" }.map(\.value), [1, 2])
+        XCTAssertEqual(Set(connections.map(\.id)).count, connections.count, "点的 id 不能重复")
+    }
+
+    func testDiskAndCPU() {
+        XCTAssertEqual(LoadMetric.disk.points(from: records(), node: nil).map(\.value), [25, 50])
+        XCTAssertEqual(LoadMetric.cpu.points(from: records(), node: nil).map(\.value), [5, 7])
+    }
+
+    func testSummary() {
+        let summary = SeriesSummary([1, 2, 6])
+        XCTAssertEqual(summary?.average, 3)
+        XCTAssertEqual(summary?.maximum, 6)
+        XCTAssertNil(SeriesSummary([]))
+    }
+
+    func testThin() {
+        let items = Array(0..<1000)
+        let thinned = thin(items, limit: 100)
+        XCTAssertEqual(thinned.count, 100)
+        XCTAssertEqual(thinned.first, 0)
+        XCTAssertEqual(thinned.last, 999)
+        XCTAssertEqual(thin(Array(0..<10), limit: 100).count, 10)
+    }
+
+    func testMetricFormatting() {
+        XCTAssertEqual(LoadMetric.cpu.format(12.34), "12.3%")
+        XCTAssertEqual(LoadMetric.network.format(2048), "2.00 KB/s")
+        XCTAssertEqual(LoadMetric.cpu.axisLabel(50), "50%")
+    }
+}
