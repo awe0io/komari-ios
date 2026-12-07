@@ -12,9 +12,11 @@
 
 ## 怎么装到手机上
 
-每次推送到 `main`，GitHub Actions 会在 macOS 上编译，产物在对应运行的 **Artifacts** 里：
+每次推送到 `main`，GitHub Actions 会在 macOS 上测试、编译，并发布一个 **Release**，里面是未签名的 IPA。下载最新的那个，用 AltStore、SideStore、爱思助手等工具自签后安装。
 
-- `Komari-unsigned-ipa`：未签名的 IPA，用 AltStore / SideStore / 爱思助手等工具自签后安装
+每次运行的 **Artifacts** 里还有：
+
+- `Komari-unsigned-ipa`：同一个 IPA（PR 和手动运行只有这里有）
 - `screenshots`：演示数据下各个页面的截图
 - `build-logs`：编译日志
 

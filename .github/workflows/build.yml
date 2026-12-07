@@ -18,6 +18,10 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
+# 发 Release 需要写权限
+permissions:
+  contents: write
+
 jobs:
   build:
     name: 测试、编译、打包、截图
@@ -57,6 +61,7 @@ jobs:
             -destination "generic/platform=iOS" \
             -archivePath build/Komari.xcarchive \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             archive 2>&1 | tee build-device.log | xcbeautify --renderer github-actions
           mkdir -p build/ipa/Payload
           cp -R build/Komari.xcarchive/Products/Applications/Komari.app build/ipa/Payload/
@@ -67,6 +72,21 @@ jobs:
         with:
           name: Komari-unsigned-ipa
           path: build/Komari-unsigned.ipa
+
+      - name: 发布 Release
+        # 只在 main 分支有新提交时发；PR 和手动运行只留构建产物
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ github.run_number }}
+        run: |
+          version=$(sed -nE 's/^ *MARKETING_VERSION: *"?([^"]+)"?/\1/p' project.yml | head -1)
+          ipa="build/Komari-${version}-${BUILD}-unsigned.ipa"
+          cp build/Komari-unsigned.ipa "$ipa"
+          gh release create "v${version}-build.${BUILD}" "$ipa" \
+            --target "$GITHUB_SHA" \
+            --title "Komari ${version}（构建 ${BUILD}）" \
+            --notes "main 分支 ${GITHUB_SHA::7} 自动构建的未签名 IPA，用 AltStore、SideStore 等自签工具安装。"
 
       - name: 截图（演示数据）
         # 构建机偶尔慢得反常（模拟器开机十几分钟），截图单独限时，不影响前面已经上传的 IPA
