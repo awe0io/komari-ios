@@ -82,6 +82,69 @@ enum DemoData {
         return node
     }
 
+    // MARK: - 管理后台
+
+    /// 管理后台里的服务器：比公开列表多一台还没装 agent 的，以及备注、IP。地址都用文档专用网段。
+    static let managedClients: [ManagedClient] = {
+        let remarks = ["", "CN2 GIA，续费前比一下价格", "", "", "机房维护中"]
+        var clients: [ManagedClient] = nodes.enumerated().map { index, node in
+            var client = ManagedClient(uuid: node.uuid, name: node.name)
+            client.region = node.region
+            client.group = node.group
+            client.arch = node.arch
+            client.cpuName = node.cpuName
+            client.cpuCores = node.cpuCores
+            client.os = node.os
+            client.kernelVersion = node.kernelVersion
+            client.virtualization = node.virtualization
+            client.memTotal = node.memTotal
+            client.diskTotal = node.diskTotal
+            client.weight = index
+            client.price = node.price
+            client.currency = node.currency
+            client.billingCycle = node.billingCycle
+            client.autoRenewal = node.autoRenewal
+            client.expiredAt = node.expiredAt
+            client.trafficLimit = node.trafficLimit
+            client.trafficLimitType = node.trafficLimitType
+            client.ipv4 = "203.0.113.\(11 + index * 17)"
+            client.ipv6 = index.isMultiple(of: 2) ? "2001:db8:\(index + 1)::a" : nil
+            client.version = "1.1.40"
+            client.remark = remarks[index]
+            client.publicRemark = index == 1 ? "三网回程 CN2" : ""
+            client.tags = index == 0 ? "免费;ARM" : ""
+            client.hidden = index == 3
+            return client
+        }
+        var fresh = ManagedClient(uuid: "demo-osaka", name: "大阪")
+        fresh.region = "🇯🇵"
+        fresh.group = "备用"
+        fresh.weight = clients.count
+        clients.append(fresh)
+        return clients
+    }()
+
+    static let pingTaskConfigs: [PingTaskConfig] = {
+        let online = specs.filter(\.online).map(\.id)
+        return [
+            PingTaskConfig(id: 1, weight: 0, name: "电信", clients: online, defaultOn: true,
+                           type: "icmp", target: "ct.example.net", interval: 60),
+            PingTaskConfig(id: 2, weight: 1, name: "联通", clients: online, defaultOn: true,
+                           type: "icmp", target: "cu.example.net", interval: 60),
+            PingTaskConfig(id: 3, weight: 2, name: "移动", clients: online, defaultOn: true,
+                           type: "icmp", target: "cm.example.net", interval: 60),
+            PingTaskConfig(id: 4, weight: 3, name: "Cloudflare", clients: ["demo-tokyo", "demo-hongkong"],
+                           type: "tcp", target: "1.1.1.1:443", interval: 30),
+            PingTaskConfig(id: 5, weight: 4, name: "官网", clients: ["demo-hongkong"],
+                           type: "http", target: "https://example.com", interval: 300),
+        ]
+    }()
+
+    static let offlineNotifications: [OfflineNotificationConfig] = [
+        OfflineNotificationConfig(client: "demo-hongkong", enable: true, gracePeriod: 180),
+        OfflineNotificationConfig(client: "demo-tokyo", enable: true, gracePeriod: 300),
+    ]
+
     /// 每次调用略有起伏，看起来像实时数据。
     static func statuses(at date: Date = Date()) -> [String: NodeStatus] {
         var result: [String: NodeStatus] = [:]

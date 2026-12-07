@@ -3,6 +3,14 @@ import Foundation
 /// Komari 返回的时间是 RFC 3339，秒的小数部分最多有 9 位（Go 的纳秒精度），
 /// 系统的 ISO8601 解析器处理不了这么多位，所以这里手写一个只认这一种格式的解析器。
 enum KomariDate {
+    /// 提交给面板的时间：RFC 3339，UTC，精确到秒。
+    static func format(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        return formatter.string(from: date)
+    }
+
     static func parse(_ string: String) -> Date? {
         let s = Array(string.utf8)
 

@@ -5,9 +5,12 @@ import KomariKit
 struct NodeDetailView: View {
     let model: DashboardModel
     let uuid: String
+    /// 有管理权限时右上角可以编辑这台服务器。
+    var admin: AdminModel?
 
     @State private var history = NodeHistoryModel()
     @State private var range: HistoryRange = .hour1
+    @State private var editing = false
 
     private static let bottomID = "bottom"
     private static let historyID = "history"
@@ -67,6 +70,18 @@ struct NodeDetailView: View {
             }
             .background(Palette.background)
             .navigationTitle(node.displayName)
+            .toolbar {
+                if admin != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("编辑") { editing = true }
+                    }
+                }
+            }
+            .navigationDestination(isPresented: $editing) {
+                if let admin {
+                    ServerEditorView(admin: admin, uuid: uuid)
+                }
+            }
             .task(id: range) {
                 await history.load(uuid: uuid, range: range, dashboard: model)
             }
@@ -262,7 +277,9 @@ struct NodeDetailView: View {
                 items.append(("价格", cycle == "一次性" ? text : "\(text) / \(cycle)"))
             }
         }
-        if let expiry = node.expiredAt, expiry.isMeaningful {
+        if let expiry = node.expiredAt, expiry.isMeaningful, ServerDraft.isLongTerm(expiry) {
+            items.append(("到期", "长期"))
+        } else if let expiry = node.expiredAt, expiry.isMeaningful {
             let days = Int((expiry.timeIntervalSinceNow / 86_400).rounded(.up))
             let date = expiry.formatted(.dateTime.year().month().day())
             let remaining = days >= 0 ? "还有 \(days) 天" : "已过期 \(-days) 天"

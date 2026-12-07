@@ -229,26 +229,43 @@ public struct KomariClient: Sendable {
         return value
     }
 
-    func rpc<T: Decodable>(_ type: T.Type, method: String, params: [String: String] = [:]) async throws -> T {
-        let body = try JSONEncoder().encode(RPCRequest(method: method, params: params))
-        let (data, response) = try await send(makeRequest(endpoint("api/rpc2"), method: "POST", body: body))
+    func rpc<T: Decodable>(_ type: T.Type, method: String, params: JSONValue = .object([:])) async throws -> T {
+        let data = try await rpcCall(method: method, params: params)
         let decoder = JSONDecoder.komari()
-
-        if let failure = try? decoder.decode(RPCFailure.self, from: data), let error = failure.error {
-            if error.code == -32601 { throw KomariError.unsupported("这个接口（\(method)）") }
-            if error.code == 401 || error.code == 403 { throw KomariError.unauthorized(error.message) }
-            throw KomariError.server(error.message ?? "面板返回了错误（\(error.code ?? 0)）")
-        }
-        guard (200..<300).contains(response.statusCode) else {
-            if response.statusCode == 404 { throw KomariError.unsupported("实时数据接口") }
-            throw errorFromBody(status: response.statusCode, data: data)
-        }
         do {
             let envelope = try decoder.decode(RPCSuccess<T>.self, from: data)
             return envelope.result
         } catch {
             throw Self.decodingFailure(error, data: data)
         }
+    }
+
+    /// 写操作：成功时面板不返回内容。
+    func rpcVoid(method: String, params: JSONValue = .object([:])) async throws {
+        _ = try await rpcCall(method: method, params: params)
+    }
+
+    /// 发请求并把 JSON-RPC 错误转成 `KomariError`，返回原始响应体。
+    private func rpcCall(method: String, params: JSONValue) async throws -> Data {
+        let body = try JSONEncoder().encode(RPCRequest(method: method, params: params))
+        let (data, response) = try await send(makeRequest(endpoint("api/rpc2"), method: "POST", body: body))
+
+        if let failure = try? JSONDecoder().decode(RPCFailure.self, from: data), let error = failure.error {
+            switch error.code {
+            case -32601:
+                throw KomariError.unsupported("这个接口（\(method)）")
+            // -32040 没登录，-32041 没权限（比如游客调管理接口）
+            case 401, 403, -32040, -32041:
+                throw KomariError.unauthorized(error.message)
+            default:
+                throw KomariError.server(error.message ?? "面板返回了错误（\(error.code ?? 0)）")
+            }
+        }
+        guard (200..<300).contains(response.statusCode) else {
+            if response.statusCode == 404 { throw KomariError.unsupported("实时数据接口") }
+            throw errorFromBody(status: response.statusCode, data: data)
+        }
+        return data
     }
 
     func errorFromBody(status: Int, data: Data) -> KomariError {
@@ -314,7 +331,7 @@ struct RPCRequest: Encodable {
     var jsonrpc = "2.0"
     var id = 1
     var method: String
-    var params: [String: String]
+    var params: JSONValue
 }
 
 struct RPCFailure: Decodable {
