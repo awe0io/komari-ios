@@ -16,8 +16,9 @@ concurrency:
 jobs:
   build:
     name: 测试、编译、截图、打包
-    runs-on: macos-26
-    timeout-minutes: 30
+    # arm64 的 macOS 构建机经常排不上队（GitHub 提示容量紧张），用 Intel 版，软件环境相同
+    runs-on: macos-26-intel
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
