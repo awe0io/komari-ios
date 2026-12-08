@@ -2,6 +2,24 @@
 
 只用来挑图标，不合入 main。选定后由 `scripts/make_icon.py` 生成正式图标。
 
+## 第三轮：分层矢量 + 系统液态玻璃
+
+这一轮每个图标都是几块简单的大形状，分前后几层，做成 Icon Composer 的 `.icon`，玻璃质感、深色和着色模式由系统渲染（下图是 Xcode 自带的 `ictool` 在云端渲染的真实效果；三行分别是浅色、深色、着色，最下面是主屏幕上的实际大小）。
+
+![第三轮](round3-render/preview.png)
+
+| 编号 | 名字 | 想法 | SVG |
+| --- | --- | --- | --- |
+| 11 | 陀螺 | Komari 念起来正好是 koma（日语的陀螺“独楽”）加 mari（毬）。陀螺只要一直转就不会倒，服务器也一样；顶面一圈圈的色环像水波，也像一次次心跳上报。 | [浅色](svg/11-koma.svg) · [深色](svg/11-koma-dark.svg) |
+| 12 | 牛顿摆 | 一头的球撞过去，另一头马上弹起来，就像 ping 一下、服务器回一声。绿色那颗是在线的服务器。 | [浅色](svg/12-cradle.svg) · [深色](svg/12-cradle-dark.svg) |
+| 13 | 纸鹤 | 每台服务器上的 agent 像一只纸鹤，定时把消息送回面板。 | [浅色](svg/13-crane.svg) · [深色](svg/13-crane-dark.svg) |
+| 14 | 风筝 | 风筝在天上就是“在线”。线一直连在你手里，飘带上的结是一台台服务器。 | [浅色](svg/14-kite.svg) · [深色](svg/14-kite-dark.svg) |
+| 15 | 浮标 | 钓鱼时盯着浮标，平时一动不动，有动静马上就知道。顶上的绿灯亮着，就是一切正常。 | [浅色](svg/15-bobber.svg) · [深色](svg/15-bobber-dark.svg) |
+
+[五个并排的 SVG 总览](svg/round3-preview.svg)。单个 SVG 是不带玻璃效果的平面版，`round3/` 里是给 Xcode 用的 `.icon` 包。
+
+重新生成：`python3 tools/designs3.py /tmp/out`（纯 Python 标准库），推到这个分支后 `Icons` 工作流会渲染玻璃效果。
+
 ## 第二轮：更独特的构思
 
 ![第二轮](round2/preview.png)
