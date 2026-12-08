@@ -61,7 +61,25 @@ struct ServerEditorView: View {
 
     // MARK: - 表单
 
+    private static let bottomID = "bottom"
+
     private func form(client: ManagedClient, draft d: Binding<ServerDraft>) -> some View {
+        ScrollViewReader { proxy in
+            fields(client: client, draft: d)
+                .task {
+                    // 演示截图用：滚到底部，再通知截图脚本
+                    guard admin.isDemo, LaunchOptions.current.screen == .adminServerBottom else { return }
+                    try? await Task.sleep(for: .seconds(1))
+                    for _ in 0..<4 {
+                        proxy.scrollTo(Self.bottomID, anchor: .bottom)
+                        try? await Task.sleep(for: .seconds(0.5))
+                    }
+                    LaunchOptions.signalReady()
+                }
+        }
+    }
+
+    private func fields(client: ManagedClient, draft d: Binding<ServerDraft>) -> some View {
         Form {
             if !client.hasReported {
                 installSection(waiting: true)
@@ -92,6 +110,7 @@ struct ServerEditorView: View {
             if allowsDelete {
                 Section {
                     Button("删除服务器", role: .destructive, action: delete)
+                        .id(Self.bottomID)
                 } footer: {
                     Text("这台服务器的历史数据会一起删除。删除后几秒内可以撤销。")
                 }

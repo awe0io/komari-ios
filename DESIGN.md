@@ -53,4 +53,4 @@
 
 ## 演示模式
 
-启动参数 `-demo` 使用内置示例数据，`-demo-screen list|detail|detail-charts|detail-ping|detail-bottom|settings|add|empty|admin-servers|admin-server|admin-add|admin-ping|admin-ping-task` 直接打开某个页面（详情页的几个会自动滚到图表、延迟或底部，admin-add 会模拟添加一台停在安装命令）。页面准备好后应用会在自己的 tmp 目录写 `demo-ready` 标记，截图脚本等到它再截，不靠固定等待时间。CI 用它截图，评审界面时以截图为准。截图不对劲时，手动运行工作流并勾选“诊断”，会多出分时截图、主线程调用栈和日志（截图产物的 `diag/` 目录）。
+启动参数 `-demo` 使用内置示例数据，`-demo-screen list|detail|detail-charts|detail-ping|detail-bottom|settings|add|empty|admin-servers|admin-server|admin-server-bottom|admin-add|admin-ping|admin-ping-task` 直接打开某个页面（详情页的几个会自动滚到图表、延迟或底部，admin-server-bottom 滚到编辑页底部，admin-add 会模拟添加一台停在安装命令）。页面准备好后应用会在自己的 tmp 目录写 `demo-ready` 标记，截图脚本等到它再截，不靠固定等待时间。CI 用它截图，评审界面时以截图为准。截图不对劲时，手动运行工作流并勾选“诊断”，会多出分时截图、主线程调用栈和日志（截图产物的 `diag/` 目录）。

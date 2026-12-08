@@ -15,7 +15,7 @@ enum SettingsRoute: Hashable {
         guard launch.isDemo else { return [] }
         switch launch.screen {
         case .adminServers: return [.servers]
-        case .adminServer: return [.servers, .server("demo-hongkong")]
+        case .adminServer, .adminServerBottom: return [.servers, .server("demo-hongkong")]
         case .adminPing: return [.pingTasks]
         case .adminPingTask: return [.pingTasks, .pingTask(4)]
         default: return []

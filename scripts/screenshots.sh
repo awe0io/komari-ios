@@ -140,6 +140,7 @@ shoot 9-empty-light light empty
 shoot 10-admin-servers-light light admin-servers
 shoot 11-admin-server-light light admin-server
 shoot 12-admin-server-dark dark admin-server
+shoot 16-admin-server-bottom-light light admin-server-bottom
 shoot 13-admin-add-light light admin-add
 shoot 14-admin-ping-light light admin-ping
 shoot 15-admin-ping-task-light light admin-ping-task

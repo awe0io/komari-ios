@@ -148,6 +148,7 @@ struct LaunchOptions {
         case detailPing = "detail-ping"
         case adminServers = "admin-servers"
         case adminServer = "admin-server"
+        case adminServerBottom = "admin-server-bottom"
         case adminAdd = "admin-add"
         case adminPing = "admin-ping"
         case adminPingTask = "admin-ping-task"
@@ -173,7 +174,7 @@ struct LaunchOptions {
 
     /// 这些页面准备好以后自己写就绪标记（要等滚动或模拟操作完成），其他页面由根视图统一写。
     var signalsReadyItself: Bool {
-        opensDetail || (isDemo && screen == .adminAdd)
+        opensDetail || (isDemo && [.adminAdd, .adminServerBottom].contains(screen))
     }
 
     /// 演示页面准备好了（该滚动的也滚完了），写个标记文件，截图脚本看到它再截图。

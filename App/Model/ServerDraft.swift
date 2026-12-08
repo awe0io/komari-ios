@@ -231,6 +231,15 @@ enum AdminOptions {
         return "\(seconds) 秒"
     }
 
+    /// “每分钟”“每 30 秒”“每 5 分钟”
+    static func every(_ seconds: Int) -> String {
+        switch seconds {
+        case 60: return "每分钟"
+        case 3600: return "每小时"
+        default: return "每 \(duration(seconds))"
+        }
+    }
+
     /// 面板里存的值不在预设里时，也放进菜单，免得显示成空白。
     static func options<T: Equatable>(_ presets: [T], including current: T) -> [T] {
         presets.contains(current) ? presets : presets + [current]

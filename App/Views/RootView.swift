@@ -97,7 +97,8 @@ struct RootView: View {
     private func openDemoScreen() {
         guard app.isDemo else { return }
         switch LaunchOptions.current.screen {
-        case .settings, .adminServers, .adminServer, .adminPing, .adminPingTask: showingSettings = true
+        case .settings, .adminServers, .adminServer, .adminServerBottom, .adminPing, .adminPingTask:
+            showingSettings = true
         case .add: addingInstance = true
         case .adminAdd: addingServer = true
         case .list, .empty, .detail, .detailCharts, .detailPing, .detailBottom: break

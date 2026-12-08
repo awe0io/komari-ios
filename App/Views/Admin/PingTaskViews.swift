@@ -92,7 +92,7 @@ private struct PingTaskRow: View {
                     .font(Typo.caption.monospacedDigit())
                     .foregroundStyle(Palette.secondary)
             }
-            Text("\(PingTaskConfig.typeTitle(task.type)) · \(task.target) · 每 \(AdminOptions.duration(task.interval))")
+            Text("\(PingTaskConfig.typeTitle(task.type)) · \(task.target) · \(AdminOptions.every(task.interval))")
                 .font(Typo.caption)
                 .foregroundStyle(Palette.secondary)
                 .lineLimit(1)
