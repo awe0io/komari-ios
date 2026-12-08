@@ -172,6 +172,11 @@ struct LaunchOptions {
         isDemo && [.detail, .detailCharts, .detailPing, .detailBottom].contains(screen)
     }
 
+    /// 演示模式下一启动就停在“设置”标签（设置页和管理后台的截图）。
+    var opensSettings: Bool {
+        isDemo && [.settings, .adminServers, .adminServer, .adminServerBottom, .adminPing, .adminPingTask].contains(screen)
+    }
+
     /// 这些页面准备好以后自己写就绪标记（要等滚动或模拟操作完成），其他页面由根视图统一写。
     var signalsReadyItself: Bool {
         opensDetail || (isDemo && [.adminAdd, .adminServerBottom].contains(screen))

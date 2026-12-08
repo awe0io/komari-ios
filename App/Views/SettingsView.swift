@@ -3,7 +3,6 @@ import KomariKit
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
     @AppStorage(PrefKey.refreshInterval) private var interval = RefreshInterval.defaultValue
     @AppStorage(PrefKey.appearance) private var appearance: Appearance = .system
 
@@ -84,26 +83,24 @@ struct SettingsView: View {
             }
             .listStyle(.insetGrouped)
             .navigationTitle("设置")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                }
-            }
             .navigationDestination(item: $editing) { id in
                 InstanceEditorView(mode: .edit(id), allowsDelete: true)
+                    .toolbar(.hidden, for: .tabBar)
             }
             .navigationDestination(for: SettingsRoute.self) { route in
-                if let admin {
-                    switch route {
-                    case .servers: AdminServersView(admin: admin)
-                    case .server(let uuid): ServerEditorView(admin: admin, uuid: uuid, allowsDelete: true)
-                    case .pingTasks: PingTasksView(admin: admin)
-                    case .pingTask(let id): PingTaskEditorView(admin: admin, mode: .edit(id))
+                Group {
+                    if let admin {
+                        switch route {
+                        case .servers: AdminServersView(admin: admin)
+                        case .server(let uuid): ServerEditorView(admin: admin, uuid: uuid, allowsDelete: true)
+                        case .pingTasks: PingTasksView(admin: admin)
+                        case .pingTask(let id): PingTaskEditorView(admin: admin, mode: .edit(id))
+                        }
+                    } else {
+                        ContentUnavailableView("游客不能管理面板", systemImage: "lock")
                     }
-                } else {
-                    ContentUnavailableView("游客不能管理面板", systemImage: "lock")
                 }
+                .toolbar(.hidden, for: .tabBar)
             }
             .task(id: app.selected?.id) {
                 await admin?.loadIfNeeded()
