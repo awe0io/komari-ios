@@ -69,6 +69,14 @@ final class DashboardModel {
         KomariClient(baseURL: instance.url, credential: instance.credential)
     }
 
+    /// 管理操作用：账号密码方式先确认会话还有效，过期了自动重新登录。
+    func authorizedClient() async -> KomariClient {
+        if instance.auth == .password {
+            await ensureSession(for: instance)
+        }
+        return client
+    }
+
     // MARK: - 刷新
 
     func run(interval: Double) async {

@@ -11,6 +11,8 @@ struct RootView: View {
     @State private var path: [String] = LaunchOptions.current.opensDetail ? [DemoData.nodes[1].uuid] : []
     @State private var showingSettings = false
     @State private var addingInstance = false
+    /// 只有演示截图会从这里直接打开“添加服务器”。
+    @State private var addingServer = false
     /// 从列表里的“需要重新登录”提示打开的编辑页。
     @State private var reloginInstance: Instance?
 
@@ -19,7 +21,7 @@ struct RootView: View {
             content
                 .navigationDestination(for: String.self) { uuid in
                     if let instance = app.selected {
-                        NodeDetailView(model: app.dashboard(for: instance), uuid: uuid)
+                        NodeDetailView(model: app.dashboard(for: instance), uuid: uuid, admin: app.admin(for: instance))
                     }
                 }
                 .toolbar {
@@ -48,6 +50,13 @@ struct RootView: View {
                 InstanceEditorView(mode: .add)
             }
         }
+        .sheet(isPresented: $addingServer) {
+            if let admin = app.selected.flatMap({ app.admin(for: $0) }) {
+                NavigationStack {
+                    AddServerView(admin: admin)
+                }
+            }
+        }
         .sheet(item: $reloginInstance) { instance in
             NavigationStack {
                 InstanceEditorView(mode: .edit(instance.id))
@@ -55,9 +64,9 @@ struct RootView: View {
         }
         .onAppear(perform: openDemoScreen)
         .task {
-            // 演示模式截图用：详情页滚动完自己通知，其他页面等弹出动画结束
+            // 演示模式截图用：详情页、添加服务器准备好了自己通知，其他页面等弹出动画结束
             guard app.isDemo else { return }
-            guard !LaunchOptions.current.opensDetail else { return }
+            guard !LaunchOptions.current.signalsReadyItself else { return }
             try? await Task.sleep(for: .seconds(1.5))
             LaunchOptions.signalReady()
         }
@@ -88,8 +97,10 @@ struct RootView: View {
     private func openDemoScreen() {
         guard app.isDemo else { return }
         switch LaunchOptions.current.screen {
-        case .settings: showingSettings = true
+        case .settings, .adminServers, .adminServer, .adminServerBottom, .adminPing, .adminPingTask:
+            showingSettings = true
         case .add: addingInstance = true
+        case .adminAdd: addingServer = true
         case .list, .empty, .detail, .detailCharts, .detailPing, .detailBottom: break
         }
     }

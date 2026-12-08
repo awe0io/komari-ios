@@ -14,6 +14,7 @@ final class AppModel {
     let isDemo: Bool
 
     @ObservationIgnored private var dashboards: [UUID: DashboardModel] = [:]
+    @ObservationIgnored private var admins: [UUID: AdminModel] = [:]
     @ObservationIgnored private var purgeTask: Task<Void, Never>?
     @ObservationIgnored private let defaults = UserDefaults.standard
 
@@ -48,6 +49,15 @@ final class AppModel {
         return model
     }
 
+    /// 管理后台。游客没有权限，返回 nil。
+    func admin(for instance: Instance) -> AdminModel? {
+        guard instance.auth != .guest else { return nil }
+        if let existing = admins[instance.id] { return existing }
+        let model = AdminModel(dashboard: dashboard(for: instance))
+        admins[instance.id] = model
+        return model
+    }
+
     // MARK: - 修改
 
     func select(_ id: UUID) {
@@ -66,8 +76,11 @@ final class AppModel {
     func update(_ instance: Instance) {
         guard let index = instances.firstIndex(where: { $0.id == instance.id }) else { return }
         guard instances[index] != instance else { return }
+        let original = instances[index]
         instances[index] = instance
         dashboards[instance.id]?.apply(instance)
+        // 换了地址或登录方式，管理数据下次打开时重新拉
+        if original.url != instance.url || original.auth != instance.auth { admins[instance.id] = nil }
         save()
     }
 
@@ -77,6 +90,7 @@ final class AppModel {
         finishPendingDeletion()
         let removed = instances.remove(at: index)
         dashboards[id] = nil
+        admins[id] = nil
         if selectedID == id { selectedID = instances.first?.id }
         pendingDeletion = removed
         save()
@@ -132,6 +146,12 @@ struct LaunchOptions {
         case detailCharts = "detail-charts"
         case detailBottom = "detail-bottom"
         case detailPing = "detail-ping"
+        case adminServers = "admin-servers"
+        case adminServer = "admin-server"
+        case adminServerBottom = "admin-server-bottom"
+        case adminAdd = "admin-add"
+        case adminPing = "admin-ping"
+        case adminPingTask = "admin-ping-task"
     }
 
     var isDemo: Bool
@@ -150,6 +170,11 @@ struct LaunchOptions {
     /// 演示模式下一启动就打开详情页。
     var opensDetail: Bool {
         isDemo && [.detail, .detailCharts, .detailPing, .detailBottom].contains(screen)
+    }
+
+    /// 这些页面准备好以后自己写就绪标记（要等滚动或模拟操作完成），其他页面由根视图统一写。
+    var signalsReadyItself: Bool {
+        opensDetail || (isDemo && [.adminAdd, .adminServerBottom].contains(screen))
     }
 
     /// 演示页面准备好了（该滚动的也滚完了），写个标记文件，截图脚本看到它再截图。
