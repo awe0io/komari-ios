@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>绑定 Komari App</title>
+<style>
+  :root {
+    --bg: #F2F2F7;
+    --surface: #FFFFFF;
+    --text: #0B0B0B;
+    --secondary: #6B6B70;
+    --separator: #E5E5EA;
+    --accent: #007AFF;
+    --accent-soft: #E5F1FF;
+    --success: #34C759;
+    --danger: #FF3B30;
+    --shadow: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #000000;
+      --surface: #1C1C1E;
+      --text: #F2F2F2;
+      --secondary: #A1A1A6;
+      --separator: #38383A;
+      --accent: #0A84FF;
+      --accent-soft: #0B1D33;
+      --success: #30D158;
+      --danger: #FF453A;
+      --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding: 28px 16px 40px;
+  }
+  .page { max-width: 880px; margin: 0 auto; }
+  header { display: flex; align-items: center; gap: 14px; margin: 0 4px 20px; }
+  header img { width: 48px; height: 48px; border-radius: 11px; box-shadow: 0 0 0 1px var(--separator); }
+  h1 { font-size: 24px; line-height: 1.2; margin: 0; font-weight: 700; letter-spacing: -.01em; }
+  header p { margin: 2px 0 0; color: var(--secondary); }
+  .grid { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--surface); border-radius: 26px; box-shadow: var(--shadow); }
+  .qr-card { padding: 24px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .qr-frame {
+    position: relative; width: 260px; height: 260px; border-radius: 22px; background: #FFFFFF;
+    padding: 14px; box-shadow: inset 0 0 0 1px #E5E5EA;
+  }
+  .qr-frame svg { width: 100%; height: 100%; display: block; transition: opacity .22s ease, filter .22s ease; }
+  .qr-frame.dim svg { opacity: .12; filter: blur(2px); }
+  .overlay {
+    position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center;
+    gap: 12px; padding: 20px; color: #0B0B0B;
+  }
+  .qr-frame.dim .overlay { display: flex; }
+  .overlay .title { font-size: 17px; font-weight: 600; }
+  .overlay .sub { font-size: 13px; color: #6B6B70; margin-top: -8px; }
+  .check {
+    width: 56px; height: 56px; border-radius: 50%; background: var(--success); display: grid; place-items: center;
+    animation: pop .36s cubic-bezier(.2,.9,.3,1.3);
+  }
+  @keyframes pop { from { transform: scale(.6); opacity: 0 } to { transform: scale(1); opacity: 1 } }
+  .status { margin-top: 16px; display: flex; align-items: center; gap: 8px; min-height: 30px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px;
+    background: var(--bg); color: var(--secondary); font-size: 13px; font-variant-numeric: tabular-nums;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); }
+  .dot.wait { animation: breathe 1.6s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: .35 } }
+  button {
+    font: inherit; border: 0; cursor: pointer; border-radius: 999px; height: 36px; padding: 0 16px;
+    font-weight: 600; font-size: 14px; transition: opacity .12s ease, background .15s ease;
+  }
+  button:active { opacity: .7; }
+  button:disabled { opacity: .4; cursor: default; }
+  .btn-soft { background: var(--accent-soft); color: var(--accent); }
+  .btn-primary { background: var(--accent); color: #fff; height: 44px; padding: 0 22px; }
+  .btn-danger { background: transparent; color: var(--danger); box-shadow: inset 0 0 0 1px var(--separator); }
+  .btn-danger.confirm { background: var(--danger); color: #fff; box-shadow: none; }
+  .steps { margin: 20px 0 0; padding: 0; list-style: none; text-align: left; width: 100%; }
+  .steps li { display: flex; gap: 10px; padding: 6px 0; color: var(--secondary); font-size: 14px; }
+  .steps b { color: var(--text); font-weight: 600; }
+  .num {
+    flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft); color: var(--accent);
+    font-size: 12px; font-weight: 700; display: grid; place-items: center; margin-top: 1px;
+  }
+  .side { display: flex; flex-direction: column; gap: 16px; }
+  .section-title { font-size: 13px; color: var(--secondary); margin: 0 20px 7px; }
+  .rows { overflow: hidden; }
+  .row { display: flex; align-items: center; gap: 12px; min-height: 53px; padding: 10px 16px 10px 20px; }
+  .row + .row { box-shadow: inset 20px 1px 0 -19px var(--separator), inset 0 1px 0 0 transparent; border-top: 1px solid var(--separator); margin-left: 20px; padding-left: 0; }
+  .row .grow { flex: 1; min-width: 0; }
+  .row .name { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .meta { font-size: 13px; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .icon {
+    flex: none; width: 32px; height: 32px; border-radius: 8px; background: var(--accent-soft); color: var(--accent);
+    display: grid; place-items: center;
+  }
+  .empty { padding: 22px 20px; color: var(--secondary); font-size: 14px; }
+  .address { display: flex; gap: 8px; align-items: center; padding: 12px 12px 12px 20px; }
+  .address input {
+    flex: 1; min-width: 0; font: inherit; font-size: 15px; color: var(--text); background: transparent; border: 0; outline: 0;
+    padding: 6px 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .footnote { font-size: 13px; color: var(--secondary); margin: 7px 20px 0; }
+  .error { color: var(--danger); }
+  .toast {
+    position: fixed; left: 50%; top: 16px; transform: translate(-50%, -16px); opacity: 0; pointer-events: none;
+    background: var(--surface); color: var(--text); box-shadow: 0 8px 30px rgba(0,0,0,.18); border-radius: 16px;
+    padding: 12px 16px; font-size: 14px; transition: all .22s ease; max-width: calc(100% - 32px);
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <img src="../icon.svg" alt="">
+    <div>
+      <h1>绑定 Komari App</h1>
+      <p>用手机扫一下就能添加这个面板，不用填地址和密码。</p>
+    </div>
+  </header>
+
+  <div class="grid">
+    <div class="card qr-card">
+      <div class="qr-frame dim" id="frame">
+        <svg id="qr" viewBox="0 0 10 10" aria-label="绑定二维码"></svg>
+        <div class="overlay" id="overlay"></div>
+      </div>
+      <div class="status" id="status"></div>
+      <ol class="steps">
+        <li><span class="num">1</span><span>在 iPhone 上打开 <b>Komari App</b>，点“添加面板”里的 <b>扫码添加</b>；也可以直接用系统相机扫。</span></li>
+        <li><span class="num">2</span><span>扫码后自动添加并登录，这台手机会出现在右边的列表里。</span></li>
+        <li><span class="num">3</span><span>二维码 5 分钟内有效，只能用一次。</span></li>
+      </ol>
+    </div>
+
+    <div class="side">
+      <div>
+        <div class="section-title">手机访问面板的地址</div>
+        <div class="card address">
+          <input id="address" spellcheck="false" autocomplete="off" aria-label="手机访问面板的地址">
+          <button class="btn-soft" id="useOrigin" hidden>恢复默认</button>
+        </div>
+        <div class="footnote">默认是你现在打开后台用的地址。手机要从别的地址访问（比如外网域名）时改这里，二维码会跟着变。</div>
+      </div>
+
+      <div>
+        <div class="section-title" id="devicesTitle">已绑定的手机</div>
+        <div class="card rows" id="devices"><div class="empty">加载中…</div></div>
+        <div class="footnote">解绑后那台手机要重新扫码。绑定也会出现在面板的“会话”里。</div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="qrcode.js"></script>
+<script>
+(function () {
+  "use strict";
+  var API = "/api/komari-app";
+  var STORAGE_KEY = "komari-app.address";
+  var state = { code: null, expires: 0, sitename: "Komari", timer: null, poll: null, done: false };
+  var $ = function (id) { return document.getElementById(id); };
+
+  // MARK: - 请求
+
+  function api(method, path, body) {
+    return fetch(API + path, {
+      method: method,
+      credentials: "same-origin",
+      headers: body ? { "Content-Type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined
+    }).then(function (res) {
+      return res.json().catch(function () { return { ok: false, message: "插件没有响应（" + res.status + "）" }; });
+    }).then(function (data) {
+      if (!data || data.ok !== true) throw new Error((data && data.message) || "请求失败");
+      return data;
+    });
+  }
+
+  function toast(text) {
+    var el = $("toast");
+    el.textContent = text;
+    el.classList.add("show");
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(function () { el.classList.remove("show"); }, 4000);
+  }
+
+  // MARK: - 地址
+
+  function address() {
+    var value = ($("address").value || "").trim().replace(/\/+$/, "");
+    return value || location.origin;
+  }
+
+  function setupAddress() {
+    var input = $("address");
+    input.value = localStorage.getItem(STORAGE_KEY) || location.origin;
+    var sync = function () {
+      var custom = address() !== location.origin;
+      $("useOrigin").hidden = !custom;
+      if (custom) localStorage.setItem(STORAGE_KEY, address()); else localStorage.removeItem(STORAGE_KEY);
+      render();
+    };
+    input.addEventListener("input", sync);
+    $("useOrigin").addEventListener("click", function () { input.value = location.origin; sync(); });
+    $("useOrigin").hidden = address() === location.origin;
+  }
+
+  // MARK: - 二维码
+
+  function payload() {
+    return "komari://pair?v=1&url=" + encodeURIComponent(address()) +
+      "&code=" + encodeURIComponent(state.code || "") +
+      "&name=" + encodeURIComponent(state.sitename || "Komari");
+  }
+
+  /** 圆点风格的二维码，三个定位角画成圆角方块，中间留出灯塔图标。 */
+  function render() {
+    if (!state.code) return;
+    var qr = qrcode(0, "H");
+    qr.addData(payload());
+    qr.make();
+    var n = qr.getModuleCount();
+    var logo = Math.ceil(n * 0.22) | 1;
+    var lo = Math.floor((n - logo) / 2), hi = lo + logo;
+    var finder = function (r, c) {
+      return (r < 7 && c < 7) || (r < 7 && c >= n - 7) || (r >= n - 7 && c < 7);
+    };
+    var parts = [];
+    for (var r = 0; r < n; r++) {
+      for (var c = 0; c < n; c++) {
+        if (!qr.isDark(r, c) || finder(r, c)) continue;
+        if (r >= lo - 1 && r <= hi && c >= lo - 1 && c <= hi) continue;
+        parts.push('<circle cx="' + (c + .5) + '" cy="' + (r + .5) + '" r=".42"/>');
+      }
+    }
+    var eye = function (x, y) {
+      return '<rect x="' + (x + .5) + '" y="' + (y + .5) + '" width="6" height="6" rx="1.9" fill="none" stroke="#0B0B0B" stroke-width="1"/>' +
+        '<rect x="' + (x + 2) + '" y="' + (y + 2) + '" width="3" height="3" rx="1" fill="#007AFF"/>';
+    };
+    var size = logo + 1;
+    var pad = (n - size) / 2;
+    var svg = $("qr");
+    svg.setAttribute("viewBox", "0 0 " + n + " " + n);
+    svg.innerHTML =
+      '<g fill="#0B0B0B">' + parts.join("") + "</g>" +
+      eye(0, 0) + eye(n - 7, 0) + eye(0, n - 7) +
+      '<rect x="' + pad + '" y="' + pad + '" width="' + size + '" height="' + size + '" rx="' + (size * .24) + '" fill="#fff"/>' +
+      '<image href="../icon.svg" x="' + (pad + .5) + '" y="' + (pad + .5) + '" width="' + (size - 1) + '" height="' + (size - 1) + '"/>';
+  }
+
+  function overlay(html) {
+    $("overlay").innerHTML = html;
+    $("frame").classList.toggle("dim", !!html);
+  }
+
+  function setStatus(html) { $("status").innerHTML = html; }
+
+  function newCode() {
+    clearInterval(state.timer);
+    clearInterval(state.poll);
+    state.done = false;
+    overlay('<div class="sub">正在生成…</div>');
+    setStatus("");
+    api("POST", "/pair").then(function (data) {
+      state.code = data.code;
+      state.expires = Date.parse(data.expires_at);
+      state.sitename = data.sitename || "Komari";
+      render();
+      overlay("");
+      tick();
+      state.timer = setInterval(tick, 1000);
+      state.poll = setInterval(poll, 2000);
+    }).catch(function (error) {
+      overlay('<div class="title">没能生成二维码</div><div class="sub">' + escapeHTML(error.message) + '</div><button class="btn-primary" id="retry">重试</button>');
+      $("retry").onclick = newCode;
+    });
+  }
+
+  function tick() {
+    var left = Math.max(0, Math.round((state.expires - Date.now()) / 1000));
+    if (left <= 0) return expire();
+    var m = Math.floor(left / 60), s = left % 60;
+    setStatus('<span class="pill"><span class="dot wait"></span>等待扫码 · ' + m + ":" + (s < 10 ? "0" : "") + s + ' 后失效</span>' +
+      '<button class="btn-soft" id="refresh">换一个</button>');
+    $("refresh").onclick = newCode;
+  }
+
+  function expire() {
+    clearInterval(state.timer);
+    clearInterval(state.poll);
+    if (state.done) return;
+    overlay('<div class="title">二维码已失效</div><div class="sub">为了安全，每个二维码只有 5 分钟</div><button class="btn-primary" id="again">刷新二维码</button>');
+    $("again").onclick = newCode;
+    setStatus("");
+  }
+
+  function poll() {
+    if (!state.code || state.done) return;
+    api("GET", "/pair?code=" + encodeURIComponent(state.code)).then(function (data) {
+      if (data.status === "claimed") {
+        state.done = true;
+        clearInterval(state.timer);
+        clearInterval(state.poll);
+        overlay('<div class="check"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>' +
+          '<div class="title">已绑定</div><div class="sub">' + escapeHTML(data.device || "iPhone") + '</div>' +
+          '<button class="btn-primary" id="more">再绑定一台</button>');
+        $("more").onclick = newCode;
+        setStatus('<span class="pill"><span class="dot"></span>绑定成功</span>');
+        loadDevices();
+      } else if (data.status === "expired") {
+        expire();
+      }
+    }).catch(function () {});
+  }
+
+  // MARK: - 设备
+
+  function loadDevices() {
+    api("GET", "/devices").then(function (data) {
+      var list = data.devices || [];
+      $("devicesTitle").textContent = list.length ? "已绑定的手机（" + list.length + "）" : "已绑定的手机";
+      if (!list.length) {
+        $("devices").innerHTML = '<div class="empty">还没有绑定的手机。扫一下左边的二维码试试。</div>';
+        return;
+      }
+      $("devices").innerHTML = list.map(function (d) {
+        var meta = [d.last_seen ? "最近 " + relative(d.last_seen) : "", d.ip, d.expires_at ? "到期 " + day(d.expires_at) : ""]
+          .filter(Boolean).join(" · ");
+        return '<div class="row">' +
+          '<div class="icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg></div>' +
+          '<div class="grow"><div class="name">' + escapeHTML(d.name) + '</div><div class="meta">' + escapeHTML(meta) + "</div></div>" +
+          '<button class="btn-danger" data-id="' + escapeHTML(d.id) + '">解绑</button></div>';
+      }).join("");
+      Array.prototype.forEach.call($("devices").querySelectorAll("button[data-id]"), function (button) {
+        button.onclick = function () { revoke(button); };
+      });
+    }).catch(function (error) {
+      $("devices").innerHTML = '<div class="empty error">' + escapeHTML(error.message) + "</div>";
+    });
+  }
+
+  /** 点两下才解绑：第一下变成红色的“确认解绑”，3 秒内再点一次生效。 */
+  function revoke(button) {
+    if (!button.classList.contains("confirm")) {
+      button.classList.add("confirm");
+      button.textContent = "确认解绑";
+      setTimeout(function () { button.classList.remove("confirm"); button.textContent = "解绑"; }, 3000);
+      return;
+    }
+    button.disabled = true;
+    api("POST", "/devices/revoke", { id: button.getAttribute("data-id") }).then(function () {
+      toast("已解绑，那台手机需要重新扫码。");
+      loadDevices();
+    }).catch(function (error) {
+      button.disabled = false;
+      toast(error.message);
+    });
+  }
+
+  // MARK: - 格式
+
+  function relative(iso) {
+    var seconds = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+    if (seconds < 90) return "刚刚";
+    if (seconds < 3600) return Math.round(seconds / 60) + " 分钟前";
+    if (seconds < 86400) return Math.round(seconds / 3600) + " 小时前";
+    if (seconds < 86400 * 2) return "昨天";
+    return Math.round(seconds / 86400) + " 天前";
+  }
+
+  function day(iso) {
+    var d = new Date(iso);
+    return d.getFullYear() + "年" + (d.getMonth() + 1) + "月" + d.getDate() + "日";
+  }
+
+  function escapeHTML(text) {
+    return String(text == null ? "" : text).replace(/[&<>"']/g, function (ch) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+    });
+  }
+
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && !state.done && state.code && state.expires > Date.now()) poll();
+  });
+
+  setupAddress();
+  newCode();
+  loadDevices();
+  setInterval(loadDevices, 30000);
+})();
+</script>
+</body>
+</html>
