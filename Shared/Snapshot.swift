@@ -37,7 +37,8 @@ struct Headline: Codable, Hashable {
         if offline.count == 1, let server = offline.first {
             var detail: String?
             if let seen = server.lastSeen, seen.timeIntervalSince1970 > 0 {
-                detail = "最后上报在 \(Self.relative(seen, now: now))"
+                let gap = now.timeIntervalSince(seen)
+                detail = gap < 60 ? "刚刚断开" : "已经 \(Self.duration(gap)) 没有消息"
             }
             return Headline(text: "\(server.name) 离线了", detail: detail, tone: .bad)
         }
@@ -72,11 +73,12 @@ struct Headline: Codable, Hashable {
         return Headline(text: text, detail: detail, tone: .good)
     }
 
-    private static func relative(_ date: Date, now: Date) -> String {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.unitsStyle = .full
-        return formatter.localizedString(for: date, relativeTo: now)
+    /// 只留最大的单位：12 分钟、3 小时、2 天。
+    private static func duration(_ seconds: Double) -> String {
+        let total = Int(max(seconds, 0))
+        if total >= 86_400 { return "\(total / 86_400) 天" }
+        if total >= 3600 { return "\(total / 3600) 小时" }
+        return "\(max(total / 60, 1)) 分钟"
     }
 }
 
