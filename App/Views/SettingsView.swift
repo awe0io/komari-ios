@@ -8,14 +8,9 @@ struct SettingsView: View {
 
     @State private var adding = false
     @State private var editing: UUID?
-    @State private var path: [SettingsRoute] = SettingsRoute.demoPath
-
-    private var admin: AdminModel? {
-        app.selected.flatMap { app.admin(for: $0) }
-    }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack {
             List {
                 Section {
                     ForEach(app.instances) { instance in
@@ -44,10 +39,6 @@ struct SettingsView: View {
                     if app.instances.count > 1 {
                         Text("点一下切换当前面板，左滑删除。")
                     }
-                }
-
-                if let admin, let instance = app.selected {
-                    manageSection(admin: admin, instance: instance)
                 }
 
                 Section("显示") {
@@ -88,27 +79,6 @@ struct SettingsView: View {
                 InstanceEditorView(mode: .edit(id), allowsDelete: true)
                     .toolbar(.hidden, for: .tabBar)
             }
-            .navigationDestination(for: SettingsRoute.self) { route in
-                Group {
-                    if let admin {
-                        switch route {
-                        case .servers: AdminServersView(admin: admin)
-                        case .server(let uuid): ServerEditorView(admin: admin, uuid: uuid, allowsDelete: true)
-                        case .pingTasks: PingTasksView(admin: admin)
-                        case .pingTask(let id): PingTaskEditorView(admin: admin, mode: .edit(id))
-                        }
-                    } else {
-                        ContentUnavailableView("游客不能管理面板", systemImage: "lock")
-                    }
-                }
-                .toolbar(.hidden, for: .tabBar)
-            }
-            .task(id: app.selected?.id) {
-                await admin?.loadIfNeeded()
-            }
-            .onChange(of: app.selected?.id) {
-                path = []
-            }
             .sheet(isPresented: $adding) {
                 NavigationStack {
                     InstanceEditorView(mode: .add)
@@ -122,32 +92,6 @@ struct SettingsView: View {
                 }
             }
             .animation(.easeInOut(duration: 0.22), value: app.pendingDeletion?.id)
-        }
-    }
-
-    /// 当前面板的管理后台入口。游客登录的面板不显示。
-    private func manageSection(admin: AdminModel, instance: Instance) -> some View {
-        Section {
-            NavigationLink(value: SettingsRoute.servers) {
-                LabeledContent("服务器") {
-                    if admin.hasLoaded, admin.loadError == nil {
-                        Text("\(admin.clients.count)")
-                            .monospacedDigit()
-                    }
-                }
-            }
-            NavigationLink(value: SettingsRoute.pingTasks) {
-                LabeledContent("延迟监测") {
-                    if admin.hasLoaded, admin.loadError == nil {
-                        Text("\(admin.pingTasks.count)")
-                            .monospacedDigit()
-                    }
-                }
-            }
-        } header: {
-            Text("管理")
-        } footer: {
-            Text("管理的是“\(instance.name)”，改动直接保存到面板。")
         }
     }
 

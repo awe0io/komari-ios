@@ -2,15 +2,15 @@ import SwiftUI
 import UIKit
 import KomariKit
 
-/// 设置页里的导航目标：管理后台的几个页面。
-enum SettingsRoute: Hashable {
+/// “后台”标签里的导航目标。
+enum AdminRoute: Hashable {
     case servers
     case server(String)
     case pingTasks
     case pingTask(Int)
 
-    /// 演示模式截图时一打开设置就停在这些页面。
-    static var demoPath: [SettingsRoute] {
+    /// 演示模式截图时一打开后台就停在这些页面。
+    static var demoPath: [AdminRoute] {
         let launch = LaunchOptions.current
         guard launch.isDemo else { return [] }
         switch launch.screen {
@@ -37,7 +37,7 @@ struct AdminServersView: View {
             if !admin.clients.isEmpty {
                 Section {
                     ForEach(admin.clients) { client in
-                        NavigationLink(value: SettingsRoute.server(client.uuid)) {
+                        NavigationLink(value: AdminRoute.server(client.uuid)) {
                             ManagedClientRow(client: client)
                         }
                         .deleteDisabled(isSorting)
