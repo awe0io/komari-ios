@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import KomariKit
 
-/// 底栏“后台”标签：管理当前面板的服务器和延迟监测。游客登录或还没有面板时，说明原因并给出下一步。
+/// 底栏“后台”标签：管理当前面板的服务器、延迟监测、执行命令、通知、登录设备和日志。游客登录或还没有面板时，说明原因并给出下一步。
 struct AdminView: View {
     @Environment(AppModel.self) private var app
 
@@ -28,6 +28,10 @@ struct AdminView: View {
                             case .server(let uuid): ServerEditorView(admin: admin, uuid: uuid, allowsDelete: true)
                             case .pingTasks: PingTasksView(admin: admin)
                             case .pingTask(let id): PingTaskEditorView(admin: admin, mode: .edit(id))
+                            case .exec: ExecView(admin: admin)
+                            case .notifications: NotificationSettingsView(panel: admin.panel)
+                            case .sessions: LoginSessionsView(panel: admin.panel)
+                            case .logs: PanelLogsView(panel: admin.panel)
                             }
                         } else {
                             ContentUnavailableView("游客不能管理面板", systemImage: "lock")
@@ -37,7 +41,11 @@ struct AdminView: View {
                 }
         }
         .task(id: app.selected?.id) {
-            await admin?.loadIfNeeded()
+            guard let admin else { return }
+            async let clients: Void = admin.loadIfNeeded()
+            async let notification: Void = admin.panel.loadNotification()
+            async let sessions: Void = admin.panel.loadSessions()
+            _ = await (clients, notification, sessions)
         }
         .onChange(of: app.selected?.id) {
             path = []
@@ -103,6 +111,9 @@ struct AdminView: View {
                     AdminEntryRow(title: "延迟监测", symbol: "stopwatch", color: Color(uiColor: .systemIndigo),
                                   count: admin.hasLoaded ? admin.pingTasks.count : nil)
                 }
+                NavigationLink(value: AdminRoute.exec) {
+                    AdminEntryRow(title: "执行命令", symbol: "apple.terminal", color: Color(uiColor: .systemGray))
+                }
             } footer: {
                 if let error = admin.loadError {
                     Text("刷新失败：\(AdminModel.message(error))")
@@ -111,6 +122,22 @@ struct AdminView: View {
                 } else {
                     Text("管理的是“\(instance.name)”，改动直接保存到面板。")
                 }
+            }
+
+            Section {
+                NavigationLink(value: AdminRoute.notifications) {
+                    AdminEntryRow(title: "通知", symbol: "bell.badge", color: Color(uiColor: .systemRed),
+                                  value: notificationSummary(admin.panel))
+                }
+                NavigationLink(value: AdminRoute.sessions) {
+                    AdminEntryRow(title: "登录设备", symbol: "laptopcomputer.and.iphone", color: Color(uiColor: .systemGreen),
+                                  count: admin.panel.sessions?.data.count)
+                }
+                NavigationLink(value: AdminRoute.logs) {
+                    AdminEntryRow(title: "日志", symbol: "doc.text", color: Color(uiColor: .systemOrange))
+                }
+            } header: {
+                Text("面板")
             }
 
             Section {
@@ -126,16 +153,28 @@ struct AdminView: View {
         .listStyle(.insetGrouped)
         .listSectionSpacing(24)
         .contentMargins(.top, 12, for: .scrollContent)
-        .refreshable { await admin.load() }
+        .refreshable {
+            async let clients: Void = admin.load()
+            async let notification: Void = admin.panel.loadNotification()
+            async let sessions: Void = admin.panel.loadSessions()
+            _ = await (clients, notification, sessions)
+        }
+    }
+
+    private func notificationSummary(_ panel: PanelModel) -> String? {
+        guard let settings = panel.notification else { return nil }
+        guard settings.enabled else { return "已关闭" }
+        return panel.channelName ?? "已开启"
     }
 }
 
-/// 后台首页的一行：彩色图标块 + 名字，行尾是数量（加载出来以后才显示）。
+/// 后台首页的一行：彩色图标块 + 名字，行尾是数量或当前值（加载出来以后才显示）。
 private struct AdminEntryRow: View {
     var title: String
     var symbol: String
     var color: Color
     var count: Int?
+    var value: String?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -149,6 +188,9 @@ private struct AdminEntryRow: View {
                 if let count {
                     Text("\(count)")
                         .monospacedDigit()
+                } else if let value {
+                    Text(value)
+                        .lineLimit(1)
                 }
             }
         }

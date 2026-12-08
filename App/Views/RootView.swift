@@ -103,7 +103,8 @@ struct RootView: View {
         switch LaunchOptions.current.screen {
         case .settings:
             tab = .settings
-        case .admin, .adminServers, .adminServer, .adminServerBottom, .adminPing, .adminPingTask:
+        case .admin, .adminServers, .adminServer, .adminServerBottom, .adminPing, .adminPingTask,
+             .adminExec, .adminNotify, .adminSessions, .adminLogs:
             tab = .admin
         case .add: addingInstance = true
         case .adminAdd:

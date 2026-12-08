@@ -237,4 +237,82 @@ enum DemoData {
         }
         return PingHistory(records: points, tasks: tasks)
     }
+
+    // MARK: - 面板管理
+
+    static let notificationSettings: NotificationSettings = {
+        var settings = NotificationSettings()
+        settings.enabled = true
+        settings.method = "bark"
+        settings.expireEnabled = true
+        settings.expireLeadDays = 7
+        settings.loginNotification = true
+        settings.trafficLimitPercentage = 80
+        return settings
+    }()
+
+    static let notificationChannels = [
+        NotificationChannel(id: "bark", name: "Bark"),
+        NotificationChannel(id: "telegram", name: "Telegram"),
+        NotificationChannel(id: "email", name: "邮件"),
+        NotificationChannel(id: "webhook", name: "Webhook"),
+    ]
+
+    /// 地址都用文档专用网段。
+    static let loginSessions: LoginSessions = {
+        let now = Date()
+        let iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1"
+        let windows = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"
+        let mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15"
+        return LoginSessions(current: "demo-1", data: [
+            LoginSession(session: "demo-1", userAgent: "Komari/1 CFNetwork/3860 Darwin/25.1.0", ip: "203.0.113.24",
+                         loginMethod: "password", latestOnline: now, createdAt: now.addingTimeInterval(-86_400)),
+            LoginSession(session: "demo-2", userAgent: windows, ip: "203.0.113.24", loginMethod: "password",
+                         latestOnline: now.addingTimeInterval(-3 * 3600), createdAt: now.addingTimeInterval(-2 * 86_400)),
+            LoginSession(session: "demo-3", userAgent: iphone, ip: "198.51.100.7", loginMethod: "password",
+                         latestOnline: now.addingTimeInterval(-26 * 3600), createdAt: now.addingTimeInterval(-8 * 86_400)),
+            LoginSession(session: "demo-4", userAgent: mac, ip: "192.0.2.80", loginMethod: "passkey",
+                         latestOnline: now.addingTimeInterval(-6 * 86_400), createdAt: now.addingTimeInterval(-20 * 86_400)),
+        ])
+    }()
+
+    static let panelLogs: [PanelLog] = {
+        let now = Date()
+        let items: [(String, String, String, TimeInterval)] = [
+            ("info", "203.0.113.24", "Logged in (password): user=admin", 60),
+            ("info", "", "Notification sent: event=Login, channel=bark", 62),
+            ("warn", "203.0.113.24", "Remote exec: task_id=demo, targets=4 (online=4, queued=0, offline=0)\nCommand: uptime", 1_800),
+            ("info", "203.0.113.24", "Edit client: 香港 CN2\nChanged: price, expired_at", 5_400),
+            ("error", "", "Client offline: 新加坡\nNo heartbeat for 180s", 3 * 3600),
+            ("info", "", "Notification sent: event=Offline, channel=bark", 3 * 3600 + 5),
+            ("info", "198.51.100.7", "Logged in (password): user=admin", 26 * 3600),
+            ("info", "203.0.113.24", "Add ping task: Cloudflare (tcp 1.1.1.1:443)", 2 * 86_400),
+            ("info", "", "Notification sent: event=Expire, channel=bark\n香港 CN2 expires in 7 days", 3 * 86_400),
+        ]
+        return items.enumerated().map { index, item in
+            PanelLog(id: 900 - index, ip: item.1, message: item.2, msgType: item.0, time: now.addingTimeInterval(-item.3))
+        }
+    }()
+
+    static let execHistory = [
+        ExecTask(taskId: "h1", clients: ["demo-tokyo"], command: "uptime"),
+        ExecTask(taskId: "h2", clients: ["demo-tokyo", "demo-hongkong"], command: "df -h /"),
+        ExecTask(taskId: "h3", clients: ["demo-hongkong"], command: "systemctl restart nginx"),
+    ]
+
+    /// 执行命令截图选中的服务器：在线的全部。
+    static var execClients: [String] { specs.filter(\.online).map(\.id) }
+
+    static func execResults(clients: [String]) -> [String: ExecResult] {
+        let now = Date()
+        var out: [String: ExecResult] = [:]
+        for (index, uuid) in clients.enumerated() {
+            guard let spec = specs.first(where: { $0.id == uuid }) else { continue }
+            let text = spec.online
+                ? " 09:41:0\(index)  up \(Int(spec.uptimeDays)) days,  load average: 0.\(index + 1)2, 0.\(index)8, 0.05"
+                : "Client offline!"
+            out[uuid] = ExecResult(client: uuid, result: text, exitCode: spec.online ? 0 : -1, finishedAt: now)
+        }
+        return out
+    }
 }

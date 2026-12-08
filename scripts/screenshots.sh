@@ -146,3 +146,8 @@ shoot 16-admin-server-bottom-light light admin-server-bottom
 shoot 13-admin-add-light light admin-add
 shoot 14-admin-ping-light light admin-ping
 shoot 15-admin-ping-task-light light admin-ping-task
+shoot 19-admin-exec-light light admin-exec
+shoot 20-admin-notify-light light admin-notify
+shoot 21-admin-sessions-light light admin-sessions
+shoot 22-admin-logs-light light admin-logs
+shoot 23-admin-logs-dark dark admin-logs

@@ -8,6 +8,10 @@ enum AdminRoute: Hashable {
     case server(String)
     case pingTasks
     case pingTask(Int)
+    case exec
+    case notifications
+    case sessions
+    case logs
 
     /// 演示模式截图时一打开后台就停在这些页面。
     static var demoPath: [AdminRoute] {
@@ -18,6 +22,10 @@ enum AdminRoute: Hashable {
         case .adminServer, .adminServerBottom: return [.servers, .server("demo-hongkong")]
         case .adminPing: return [.pingTasks]
         case .adminPingTask: return [.pingTasks, .pingTask(4)]
+        case .adminExec: return [.exec]
+        case .adminNotify: return [.notifications]
+        case .adminSessions: return [.sessions]
+        case .adminLogs: return [.logs]
         default: return []
         }
     }

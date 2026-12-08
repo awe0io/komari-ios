@@ -1,0 +1,309 @@
+import Foundation
+import Observation
+import KomariKit
+
+/// 面板级别的管理：通知设置、登录设备、远程执行命令、日志。和 `AdminModel` 一样，改动先在本机生效再提交。
+@Observable
+@MainActor
+final class PanelModel {
+    let dashboard: DashboardModel
+    /// 用户操作失败的说明，用顶部提示显示。
+    var toast: String?
+
+    // 通知
+    private(set) var notification: NotificationSettings?
+    private(set) var channels: [NotificationChannel] = []
+    private(set) var notificationError: KomariError?
+    private(set) var isSendingTest = false
+    private(set) var testSentAt: Date?
+
+    // 登录设备
+    private(set) var sessions: LoginSessions?
+    private(set) var sessionsError: KomariError?
+    private(set) var pendingSessionRemoval: LoginSession?
+
+    // 日志
+    private(set) var logs: [PanelLog] = []
+    private(set) var logTotal = 0
+    private(set) var logsError: KomariError?
+    private(set) var hasLoadedLogs = false
+    private(set) var isLoadingLogs = false
+
+    // 执行命令
+    private(set) var history: [ExecTask] = []
+    private(set) var run: ExecRun?
+
+    @ObservationIgnored private var logPage = 0
+    @ObservationIgnored private var logQuery = ""
+    @ObservationIgnored private var sessionRemovalTimer: Task<Void, Never>?
+    @ObservationIgnored private var notificationQueue: Task<Void, Never>?
+    @ObservationIgnored private var pollTask: Task<Void, Never>?
+
+    init(dashboard: DashboardModel) {
+        self.dashboard = dashboard
+        if dashboard.isDemo { applyDemo() }
+    }
+
+    var isDemo: Bool { dashboard.isDemo }
+
+    /// 一次执行：命令、目标服务器和各自的结果。
+    struct ExecRun: Equatable {
+        var command: String
+        var clients: [String]
+        var taskId: String?
+        var results: [String: ExecResult] = [:]
+        var isPolling = false
+
+        var isFinished: Bool { clients.allSatisfy { results[$0]?.isFinished == true } }
+    }
+
+    enum ExecOutcome {
+        case started
+        /// 账号开了两步验证，要输入验证码
+        case needsCode
+        case failed
+    }
+
+    // MARK: - 通知
+
+    func loadNotification() async {
+        guard !isDemo else { return }
+        let api = await dashboard.authorizedClient()
+        do {
+            async let settingsTask = api.notificationSettings()
+            async let channelsTask = api.notificationChannels()
+            let settings = try await settingsTask
+            channels = (try? await channelsTask) ?? channels
+            notification = settings
+            notificationError = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            notificationError = (error as? KomariError) ?? .transport(error.localizedDescription)
+        }
+    }
+
+    var channelName: String? {
+        guard let method = notification?.method, !method.isEmpty else { return nil }
+        return channels.first { $0.id == method }?.name ?? method
+    }
+
+    /// 改了立即生效，依次提交；失败就退回上一次成功的设置。
+    func saveNotification(_ settings: NotificationSettings) {
+        guard let previous = notification, previous != settings else { return }
+        notification = settings
+        guard !isDemo else { return }
+        let earlier = notificationQueue
+        notificationQueue = Task { [weak self] in
+            await earlier?.value
+            guard let self else { return }
+            do {
+                try await self.dashboard.authorizedClient().editSettings(settings.changes(from: previous))
+            } catch {
+                if self.notification == settings { self.notification = previous }
+                self.toast = "没能保存通知设置：\(AdminModel.message(error))"
+            }
+        }
+    }
+
+    func sendTestNotification() async {
+        isSendingTest = true
+        defer { isSendingTest = false }
+        do {
+            if isDemo {
+                try await Task.sleep(for: .seconds(0.6))
+            } else {
+                await notificationQueue?.value
+                try await dashboard.authorizedClient().sendTestNotification()
+            }
+            testSentAt = Date()
+        } catch is CancellationError {
+            return
+        } catch {
+            toast = "测试通知没发出去：\(AdminModel.message(error))"
+        }
+    }
+
+    // MARK: - 登录设备
+
+    func loadSessions() async {
+        guard !isDemo else { return }
+        do {
+            var loaded = try await dashboard.authorizedClient().loginSessions()
+            loaded.data.removeAll { $0.session == pendingSessionRemoval?.session }
+            sessions = loaded
+            sessionsError = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            sessionsError = (error as? KomariError) ?? .transport(error.localizedDescription)
+        }
+    }
+
+    /// 最近活动的在前。
+    var sortedSessions: [LoginSession] {
+        (sessions?.data ?? []).sorted { ($0.lastSeen ?? .distantPast) > ($1.lastSeen ?? .distantPast) }
+    }
+
+    func isCurrent(_ session: LoginSession) -> Bool {
+        guard let current = sessions?.current, !current.isEmpty else { return false }
+        return session.session == current
+    }
+
+    /// 直接从列表里去掉，4 秒内可以撤销；过了时间才让它下线。
+    func removeSession(_ session: LoginSession) {
+        guard !isCurrent(session), let index = sessions?.data.firstIndex(of: session) else { return }
+        commitSessionRemoval()
+        sessions?.data.remove(at: index)
+        pendingSessionRemoval = session
+        sessionRemovalTimer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            self?.commitSessionRemoval()
+        }
+    }
+
+    func undoSessionRemoval() {
+        guard let removed = pendingSessionRemoval else { return }
+        sessionRemovalTimer?.cancel()
+        pendingSessionRemoval = nil
+        sessions?.data.append(removed)
+    }
+
+    private func commitSessionRemoval() {
+        sessionRemovalTimer?.cancel()
+        sessionRemovalTimer = nil
+        guard let removed = pendingSessionRemoval else { return }
+        pendingSessionRemoval = nil
+        guard !isDemo else { return }
+        Task {
+            do {
+                try await dashboard.authorizedClient().deleteSession(removed.session)
+            } catch {
+                sessions?.data.append(removed)
+                toast = "没能让“\(removed.device)”下线：\(AdminModel.message(error))"
+            }
+        }
+    }
+
+    // MARK: - 日志
+
+    /// 从第一页重新加载；`query` 搜内容、IP。
+    func reloadLogs(query: String) async {
+        guard !isDemo else { return }
+        logQuery = query
+        logPage = 0
+        await loadMoreLogs(reset: true)
+    }
+
+    func loadMoreLogsIfNeeded(after log: PanelLog) async {
+        guard !isDemo, log.id == logs.last?.id, logs.count < logTotal, !isLoadingLogs else { return }
+        await loadMoreLogs(reset: false)
+    }
+
+    private func loadMoreLogs(reset: Bool) async {
+        isLoadingLogs = true
+        defer { isLoadingLogs = false }
+        let query = logQuery
+        do {
+            let page = try await dashboard.authorizedClient().logs(page: logPage + 1, limit: 50, query: query)
+            guard query == logQuery else { return }
+            if reset { logs = [] }
+            let known = Set(logs.map(\.id))
+            logs += page.logs.filter { !known.contains($0.id) }
+            logTotal = page.total
+            logPage += 1
+            logsError = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            logsError = (error as? KomariError) ?? .transport(error.localizedDescription)
+        }
+        hasLoadedLogs = true
+    }
+
+    // MARK: - 执行命令
+
+    func loadHistory() async {
+        guard !isDemo else { return }
+        if let tasks = try? await dashboard.authorizedClient().execHistory() {
+            history = Array(tasks.reversed())
+        }
+    }
+
+    /// 最近执行过的命令，去掉重复的。
+    var recentCommands: [String] {
+        var seen = Set<String>()
+        return history.map(\.command).filter { seen.insert($0).inserted }
+    }
+
+    func exec(command: String, clients: [String], twoFactorCode: String? = nil) async -> ExecOutcome {
+        let command = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !command.isEmpty, !clients.isEmpty else { return .failed }
+        pollTask?.cancel()
+        if isDemo {
+            run = ExecRun(command: command, clients: clients, taskId: "demo", isPolling: true)
+            pollTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(0.8))
+                guard let self, !Task.isCancelled else { return }
+                self.run?.results = DemoData.execResults(clients: clients)
+                self.run?.isPolling = false
+            }
+            return .started
+        }
+        do {
+            let started = try await dashboard.authorizedClient().exec(command: command, clients: clients, twoFactorCode: twoFactorCode)
+            run = ExecRun(command: command, clients: clients, taskId: started.taskId, isPolling: true)
+            poll(taskId: started.taskId)
+            return .started
+        } catch {
+            let message = AdminModel.message(error)
+            if message.localizedCaseInsensitiveContains("2FA code is required") { return .needsCode }
+            if message.localizedCaseInsensitiveContains("Invalid 2FA") {
+                toast = "验证码不对，再试一次。"
+                return .needsCode
+            }
+            if message.contains("No clients connected") {
+                toast = "选中的服务器都不在线，命令没有发出去。"
+            } else {
+                toast = "命令没有发出去：\(message)"
+            }
+            return .failed
+        }
+    }
+
+    /// 每秒问一次结果，全部跑完或过了 2 分钟就停。
+    private func poll(taskId: String) {
+        pollTask = Task { [weak self] in
+            let deadline = Date().addingTimeInterval(120)
+            while !Task.isCancelled, Date() < deadline {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled, self.run?.taskId == taskId else { return }
+                if let results = try? await self.dashboard.authorizedClient().execResults(taskId: taskId) {
+                    for result in results { self.run?.results[result.client] = result }
+                }
+                if self.run?.isFinished == true { break }
+            }
+            guard let self, self.run?.taskId == taskId else { return }
+            self.run?.isPolling = false
+            await self.loadHistory()
+        }
+    }
+
+    // MARK: - 演示
+
+    private func applyDemo() {
+        notification = DemoData.notificationSettings
+        channels = DemoData.notificationChannels
+        sessions = DemoData.loginSessions
+        logs = DemoData.panelLogs
+        logTotal = logs.count
+        hasLoadedLogs = true
+        history = DemoData.execHistory
+        if LaunchOptions.current.screen == .adminExec {
+            let clients = DemoData.execClients
+            run = ExecRun(command: "uptime", clients: clients, taskId: "demo",
+                          results: DemoData.execResults(clients: clients))
+        }
+    }
+}
