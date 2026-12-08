@@ -21,6 +21,8 @@ struct RootView: View {
     /// 用系统相机扫了绑定二维码，从 komari://pair 链接打开的。
     @State private var openedLink: PairingLink?
     @State private var demoScanning = false
+    @State private var demoWidgets = false
+    @State private var demoStyling = false
 
     var body: some View {
         TabView(selection: $tab) {
@@ -74,6 +76,13 @@ struct RootView: View {
         .fullScreenCover(isPresented: $demoScanning) {
             QRScannerView(demo: true) { _ in }
         }
+        .fullScreenCover(isPresented: $demoWidgets) {
+            WidgetGallery()
+        }
+        .sheet(isPresented: $demoStyling) {
+            ServerStyleSheet(name: "香港 CN2", region: "🇭🇰",
+                             style: DemoData.serverStyles.values.first { $0.symbol == "bolt" } ?? ServerStyle()) { _ in }
+        }
         .onOpenURL { url in
             if let link = PairingLink(url.absoluteString) {
                 tab = .home
@@ -81,6 +90,16 @@ struct RootView: View {
             }
         }
         .onAppear(perform: openDemoScreen)
+        // 实时数据更新、换面板、改了个性化时，顺手更新小组件的快照
+        .onChange(of: app.selected.flatMap { app.dashboard(for: $0).lastUpdated }) {
+            app.writeSnapshot()
+        }
+        .onChange(of: app.selected?.id) {
+            app.writeSnapshot(force: true)
+        }
+        .onChange(of: app.serverStyles) {
+            app.writeSnapshot(force: true)
+        }
         .task {
             // 演示模式截图用：详情页、添加服务器准备好了自己通知，其他页面等弹出动画结束
             guard app.isDemo else { return }
@@ -124,6 +143,10 @@ struct RootView: View {
         case .add: addingInstance = true
         case .scan:
             demoScanning = true
+        case .widgets:
+            demoWidgets = true
+        case .serverStyle:
+            demoStyling = true
         case .pair:
             openedLink = PairingLink(url: DemoData.instance.url, code: "demo", name: DemoData.instance.name)
         case .adminAdd:

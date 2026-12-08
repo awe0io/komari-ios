@@ -13,3 +13,5 @@ Packages/*/.build/
 Packages/*/Package.resolved
 
 .DS_Store
+Widgets/Info.plist
+*.entitlements

@@ -10,6 +10,15 @@ enum DemoData {
         auth: .apiKey
     )
 
+    /// 演示用的个性化：东京置顶并换了图标，香港换了图标。
+    static var serverStyles: [String: ServerStyle] {
+        let id = instance.id.uuidString
+        return [
+            "\(id).demo-tokyo": ServerStyle(pinned: true, symbol: "house", color: .green),
+            "\(id).demo-hongkong": ServerStyle(pinned: false, symbol: "bolt", color: .orange),
+        ]
+    }
+
     static let settings = PublicSettings(sitename: "Komari", recordPreserveTime: 720, pingRecordPreserveTime: 24)
     static let version = VersionInfo(version: "1.6.2")
 

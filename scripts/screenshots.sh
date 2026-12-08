@@ -139,6 +139,9 @@ shoot 8-add-light light add
 shoot 9-empty-light light empty
 shoot 24-pair-light light pair
 shoot 26-scan-dark dark scan
+shoot 27-widgets-light light widgets
+shoot 28-widgets-dark dark widgets
+shoot 29-server-style-light light server-style
 shoot 25-add-dark dark add
 shoot 17-admin-light light admin
 shoot 18-admin-dark dark admin

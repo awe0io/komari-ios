@@ -24,8 +24,17 @@ targets:
     platform: iOS
     sources:
       - path: App
+      - path: Shared
     dependencies:
       - package: KomariKit
+      # 桌面、锁屏小组件和灵动岛
+      - target: KomariWidgets
+    entitlements:
+      path: App/Komari.entitlements
+      properties:
+        # 和小组件共享当前面板的快照
+        com.apple.security.application-groups:
+          - group.io.awe0.komari
     info:
       path: App/Info.plist
       properties:
@@ -59,6 +68,13 @@ targets:
           - CFBundleURLName: io.awe0.komari.pair
             CFBundleURLSchemes:
               - komari
+        # 执行命令时的灵动岛
+        NSSupportsLiveActivities: true
+        # 后台刷新小组件的数据
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - io.awe0.komari.refresh
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.awe0.komari
@@ -67,6 +83,35 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Automatic
         ENABLE_PREVIEWS: YES
+        SWIFT_EMIT_LOC_STRINGS: NO
+
+  KomariWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+      - path: Shared
+    dependencies:
+      - package: KomariKit
+    entitlements:
+      path: Widgets/KomariWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.io.awe0.komari
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Komari
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.awe0.komari.widgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: YES
         SWIFT_EMIT_LOC_STRINGS: NO
 
 schemes:
