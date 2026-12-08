@@ -68,6 +68,8 @@ struct ServerListView: View {
         }
         .listStyle(.insetGrouped)
         .listSectionSpacing(24)
+        // 第一个分组（概览卡片）没有标题，系统默认还是留出标题的高度；收紧，和设置页的间距一致
+        .contentMargins(.top, 12, for: .scrollContent)
         .navigationTitle(model.title)
         .toolbarTitleDisplayMode(.inlineLarge)
         .toolbarTitleMenu {
