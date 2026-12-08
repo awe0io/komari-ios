@@ -1,61 +1,93 @@
-"""生成 1024×1024 的 App 图标：系统蓝底色，白色脉搏线。只用标准库。
+#!/usr/bin/env python3
+"""生成 App 图标：灯塔。纯白底、黑色的塔、顶上一盏蓝灯；另有深色外观（着色外观由系统从浅色图生成）。
 
-用法：python3 scripts/make_icon.py App/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+只用 Python 标准库：python3 scripts/make_icon.py
+输出到 App/Assets.xcassets/AppIcon.appiconset/ 的 icon-1024.png、icon-1024-dark.png。
 """
-import math
+import os
 import struct
 import sys
 import zlib
 
-SIZE = 1024
-BACKGROUND = (0x00, 0x7A, 0xFF)
-FOREGROUND = (0xFF, 0xFF, 0xFF)
-STROKE = 34  # 线宽的一半
-POINTS = [(196, 548), (380, 548), (452, 352), (560, 708), (640, 470), (828, 470)]
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "icon"))
+from iconsvg import (CANVAS, Gradient, Group, Icon, Layer, Shape, circle, icon_svg,  # noqa: E402
+                     linear, polygon, radial, rasterize, rgb, rrect)
+
+OUT = os.path.join(HERE, "..", "App", "Assets.xcassets", "AppIcon.appiconset")
+BLUE, BLUE_LIGHT = "#007AFF", "#6CB4FF"
 
 
-def segment_distance(px, py, ax, ay, bx, by):
-    dx, dy = bx - ax, by - ay
-    t = ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)
-    t = max(0.0, min(1.0, t))
-    cx, cy = ax + t * dx, ay + t * dy
-    return math.hypot(px - cx, py - cy)
+def lighthouse():
+    cx = 512
+    tower = polygon([(cx - 92, 430), (cx + 92, 430), (cx + 132, 820), (cx - 132, 820)])
+    base = rrect(cx - 190, 812, 380, 52, 20)
+    gallery = rrect(cx - 128, 404, 256, 34, 14)
+    roof = polygon([(cx - 92, 262), (cx, 196), (cx + 92, 262)]) + rrect(cx - 92, 256, 184, 22, 6)
+    lamp = Shape(rrect(cx - 70, 286, 140, 112, 18), linear(0, 286, 0, 398, (0, BLUE_LIGHT, 1), (1, BLUE, 1)))
+    glow = Shape(circle(cx, 342, 250), radial(cx, 342, 250, (0, BLUE, 0.40), (1, BLUE, 0)))
+    ink = linear(330, 200, 700, 860, (0, "#2B2E35", 1), (1, "#0B0C0F", 1))
+    paper = linear(330, 200, 700, 860, (0, "#FFFFFF", 1), (1, "#D9DCE3", 1))
+    return Icon("lighthouse", ("#FFFFFF", "#FFFFFF"), dark_background=("#16171B", "#0A0A0C"), groups=[
+        Group([Layer("lamp", [glow, lamp])]),
+        Group([Layer("tower", Shape(tower + base + gallery + roof, ink), dark_color=paper)]),
+    ])
 
 
-def coverage(x, y):
-    d = min(
-        segment_distance(x + 0.5, y + 0.5, *POINTS[i], *POINTS[i + 1])
-        for i in range(len(POINTS) - 1)
-    )
-    # 1 像素宽的抗锯齿边
-    return max(0.0, min(1.0, STROKE + 0.5 - d))
+def render(icon, size, dark, ss=3):
+    top, bottom = icon.dark_background if dark else icon.background
+    t, b = rgb(top), rgb(bottom)
+    img = [[[t[i] + (b[i] - t[i]) * y / (size - 1) for i in range(3)] for _ in range(size)] for y in range(size)]
+    scale = size / CANVAS
+    for group in reversed(icon.groups):
+        for layer in reversed(group.layers):
+            for shape in layer.shapes:
+                color = layer.dark_color if (dark and layer.dark_color) else shape.color
+                grad = color if isinstance(color, Gradient) else None
+                col = None if grad else rgb(color)
+                for py, x0, vals in rasterize(shape.polys, size, scale, ss):
+                    row = img[py]
+                    for i, v in enumerate(vals):
+                        if v <= 0:
+                            continue
+                        a = v * shape.opacity
+                        if grad:
+                            col, ga = grad.at((x0 + i + 0.5) / scale, (py + 0.5) / scale)
+                            a *= ga
+                        px = row[x0 + i]
+                        for k in range(3):
+                            px[k] += (col[k] - px[k]) * a
+    return img
 
 
-def main(path):
-    xs = [p[0] for p in POINTS]
-    ys = [p[1] for p in POINTS]
-    left, right = min(xs) - STROKE - 2, max(xs) + STROKE + 2
-    top, bottom = min(ys) - STROKE - 2, max(ys) + STROKE + 2
-    rows = []
-    for y in range(SIZE):
-        row = bytearray([0])  # PNG 每行的过滤类型
-        for x in range(SIZE):
-            a = coverage(x, y) if left <= x <= right and top <= y <= bottom else 0.0
-            row += bytes(round(b + (f - b) * a) for b, f in zip(BACKGROUND, FOREGROUND))
-        rows.append(bytes(row))
-    raw = b"".join(rows)
+def write_rgb(path, img):
+    raw = bytearray()
+    for row in img:
+        raw.append(0)
+        for px in row:
+            raw += bytes(max(0, min(255, round(c * 255))) for c in px)
 
-    def chunk(kind, data):
-        body = kind + data
-        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
 
-    png = b"\x89PNG\r\n\x1a\n"
-    png += chunk(b"IHDR", struct.pack(">IIBBBBB", SIZE, SIZE, 8, 2, 0, 0, 0))
-    png += chunk(b"IDAT", zlib.compress(raw, 9))
-    png += chunk(b"IEND", b"")
-    with open(path, "wb") as f:
-        f.write(png)
+    with open(path, "wb") as fh:
+        fh.write(b"\x89PNG\r\n\x1a\n")
+        fh.write(chunk(b"IHDR", struct.pack(">IIBBBBB", len(img[0]), len(img), 8, 2, 0, 0, 0)))
+        fh.write(chunk(b"IDAT", zlib.compress(bytes(raw), 9)))
+        fh.write(chunk(b"IEND", b""))
+
+
+def main():
+    icon = lighthouse()
+    light = render(icon, 1024, dark=False)
+    write_rgb(os.path.join(OUT, "icon-1024.png"), light)
+    dark = render(icon, 1024, dark=True)
+    write_rgb(os.path.join(OUT, "icon-1024-dark.png"), dark)
+    with open(os.path.join(HERE, "icon", "lighthouse.svg"), "w") as fh:
+        fh.write(icon_svg(icon))
+    with open(os.path.join(HERE, "icon", "lighthouse-dark.svg"), "w") as fh:
+        fh.write(icon_svg(icon, dark=True))
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main()
