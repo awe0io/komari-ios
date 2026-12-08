@@ -10,7 +10,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from iconsvg import (Group, Icon, Layer, Path, Shape, arc_points, circle, ellipse,  # noqa: E402
-                     polygon, ring, rrect, stroke, transform)
+                     icon_svg, polygon, ring, rrect, sheet_svg, stroke, transform)
 
 GREEN = "#34C759"
 WHITE = "#FFFFFF"
@@ -175,11 +175,19 @@ def main():
     out = sys.argv[1]
     keys = sys.argv[2:] or list(DESIGNS)
     os.makedirs(out, exist_ok=True)
+    icons = []
     for key in keys:
         icon = DESIGNS[key]()
+        icons.append(icon)
         icon.write_bundle(out)
         icon.preview(os.path.join(out, f"{key}-flat.png"), size=320, ss=3)
+        for dark in (False, True):
+            name = f"{icon.name}{'-dark' if dark else ''}.svg"
+            with open(os.path.join(out, name), "w") as fh:
+                fh.write(icon_svg(icon, dark))
         print("done", icon.name)
+    with open(os.path.join(out, "round3-preview.svg"), "w") as fh:
+        fh.write(sheet_svg(icons))
 
 
 if __name__ == "__main__":

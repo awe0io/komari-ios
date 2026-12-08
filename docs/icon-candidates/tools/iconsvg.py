@@ -436,3 +436,70 @@ def write_png(path, img, mask=None):
         fh.write(chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)))
         fh.write(chunk(b"IDAT", zlib.compress(bytes(raw), 9)))
         fh.write(chunk(b"IEND", b""))
+
+
+# ---------- 完整 SVG（背景 + 圆角外形 + 全部图层，可直接在浏览器里看） ----------
+
+def squircle_path(size=CANVAS, n=5.0, steps=256):
+    half = size / 2
+    pts = []
+    for i in range(steps):
+        a = 2 * math.pi * i / steps
+        c, s = math.cos(a), math.sin(a)
+        x = half + half * math.copysign(abs(c) ** (2 / n), c)
+        y = half + half * math.copysign(abs(s) ** (2 / n), s)
+        pts.append(f"{x:.2f} {y:.2f}")
+    return "M" + " L".join(pts) + " Z"
+
+
+def icon_svg_body(icon, dark=False, prefix="i"):
+    top, bottom = icon.dark_background if (dark and icon.dark_background) else icon.background
+    out = [
+        "<defs>",
+        f'<linearGradient id="{prefix}-bg" x1="0" y1="0" x2="0" y2="1">'
+        f'<stop offset="0" stop-color="{top}"/><stop offset="1" stop-color="{bottom}"/></linearGradient>',
+        f'<clipPath id="{prefix}-mask"><path d="{squircle_path()}"/></clipPath>',
+        f'<filter id="{prefix}-shadow" x="-30%" y="-30%" width="160%" height="160%">'
+        f'<feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#000000" flood-opacity="{0.35 if dark else 0.22}"/></filter>',
+        "</defs>",
+        f'<g clip-path="url(#{prefix}-mask)">',
+        f'<rect width="{CANVAS}" height="{CANVAS}" fill="url(#{prefix}-bg)"/>',
+    ]
+    for group in reversed(icon.groups):
+        out.append(f'<g filter="url(#{prefix}-shadow)">')
+        for layer in reversed(group.layers):
+            op = f' opacity="{layer.opacity:.3f}"' if layer.opacity != 1.0 else ""
+            out.append(f'<g data-layer="{layer.name}"{op}>')
+            for shape in layer.shapes:
+                color = layer.dark_color if (dark and layer.dark_color) else shape.color
+                d = " ".join("M" + " L".join(f"{x:.1f} {y:.1f}" for x, y in poly) + " Z" for poly in shape.polys)
+                sop = f' fill-opacity="{shape.opacity:.3f}"' if shape.opacity != 1.0 else ""
+                out.append(f'<path fill="{color}"{sop} d="{d}"/>')
+            out.append("</g>")
+        out.append("</g>")
+    out.append("</g>")
+    return "\n".join(out)
+
+
+def icon_svg(icon, dark=False):
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{CANVAS}" height="{CANVAS}" '
+            f'viewBox="0 0 {CANVAS} {CANVAS}">\n{icon_svg_body(icon, dark, "i")}\n</svg>\n')
+
+
+def sheet_svg(icons, tile=240, pad=32):
+    """浅色一行、深色一行的总览。"""
+    width = pad + len(icons) * (tile + pad)
+    height = 2 * (tile + 2 * pad)
+    k = tile / CANVAS
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">',
+           f'<rect width="{width}" height="{tile + 2 * pad}" fill="#F2F2F7"/>',
+           f'<rect y="{tile + 2 * pad}" width="{width}" height="{tile + 2 * pad}" fill="#000000"/>']
+    for row, dark in enumerate((False, True)):
+        for i, icon in enumerate(icons):
+            x = pad + i * (tile + pad)
+            y = pad + row * (tile + 2 * pad)
+            out.append(f'<g transform="translate({x} {y}) scale({k:.6f})">')
+            out.append(icon_svg_body(icon, dark, f"s{row}{i}"))
+            out.append("</g>")
+    out.append("</svg>")
+    return "\n".join(out)
