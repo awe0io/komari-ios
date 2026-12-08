@@ -2,6 +2,21 @@
 
 只用来挑图标，不合入 main。选定后由 `scripts/make_icon.py` 生成正式图标。
 
+## 第七轮：纯白底，黑色主体，一处蓝色点睛
+
+构图左右对称，黑色主体，只有一处蓝色的光。三行分别是浅色、深色、主屏幕上的实际大小（深色外观下背景变深，灯塔和方碑换成浅色）。
+
+![第七轮](round7/preview.png)
+
+| 编号 | 名字 | 想法 | SVG |
+| --- | --- | --- | --- |
+| 24 | 日食 | 黑色圆盘外一圈蓝光，正上方一颗光点。再暗的时候，也有一圈光替你亮着。 | [浅色](round7/24-eclipse.svg) · [深色](round7/24-eclipse-dark.svg) |
+| 25 | 日出 | 蓝色的光从黑色圆盘背后露出一弯，顶上一颗光点：天亮了，服务器还在。 | [浅色](round7/25-sunrise.svg) · [深色](round7/25-sunrise-dark.svg) |
+| 26 | 灯塔 | 黑色的塔，顶上亮着一盏蓝灯，整夜替你守着。 | [浅色](round7/26-lighthouse.svg) · [深色](round7/26-lighthouse-dark.svg) |
+| 27 | 方碑 | 一块黑色方碑，上面一道蓝光，亮着就是在线。 | [浅色](round7/27-monolith.svg) · [深色](round7/27-monolith-dark.svg) |
+
+[四个并排的 SVG](round7/preview.svg)。本地生成：`python3 tools/designs7.py /tmp/out`，对比图：`python3 tools/board.py designs7 /tmp/out`。
+
 ## 第六轮：推翻重来
 
 全新的四个构思，前几轮的东西一个都没用。三行分别是浅色、深色、主屏幕上的实际大小。
