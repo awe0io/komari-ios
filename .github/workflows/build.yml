@@ -48,6 +48,7 @@ jobs:
           xcodebuild -project Komari.xcodeproj -scheme Komari -configuration Debug \
             -destination "generic/platform=iOS Simulator" \
             -derivedDataPath build/sim \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build-sim.log | xcbeautify --renderer github-actions
 
       - name: 后台启动模拟器

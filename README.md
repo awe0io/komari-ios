@@ -15,6 +15,8 @@
 
 每次推送到 `main`，GitHub Actions 会在 macOS 上测试、编译，并发布一个 **Release**，里面是未签名的 IPA。下载最新的那个，用 AltStore、SideStore、爱思助手等工具自签后安装。
 
+版本号写作“0.2.0（构建 31）”：加了新功能升中间一位（改 `project.yml` 的 `MARKETING_VERSION`），构建号是 Actions 的运行序号，每次自动增加。
+
 每次运行的 **Artifacts** 里还有：
 
 - `Komari-unsigned-ipa`：同一个 IPA（PR 和手动运行只有这里有）

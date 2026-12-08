@@ -69,6 +69,7 @@ struct ServerListView: View {
         .listStyle(.insetGrouped)
         .listSectionSpacing(24)
         .navigationTitle(model.title)
+        .toolbarTitleDisplayMode(.inlineLarge)
         .toolbarTitleMenu {
             if app.instances.count > 1 {
                 ForEach(app.instances) { instance in
