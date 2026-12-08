@@ -1,15 +1,17 @@
 import SwiftUI
 import KomariKit
 
-/// 顶层：没有面板时显示空状态；有面板时显示当前面板的服务器列表，并在前台时轮询实时数据。
+/// 顶层：底栏两个标签，首页（当前面板的服务器列表）和设置。前台时轮询实时数据。
 struct RootView: View {
+    enum TabKey: Hashable { case home, settings }
+
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(PrefKey.refreshInterval) private var interval = RefreshInterval.defaultValue
 
     /// 演示模式要截详情页时，一启动就停在详情页，不走推入动画（动画期间的滚动会被吞掉）。
     @State private var path: [String] = LaunchOptions.current.opensDetail ? [DemoData.nodes[1].uuid] : []
-    @State private var showingSettings = false
+    @State private var tab: TabKey = LaunchOptions.current.opensSettings ? .settings : .home
     @State private var addingInstance = false
     /// 只有演示截图会从这里直接打开“添加服务器”。
     @State private var addingServer = false
@@ -17,23 +19,22 @@ struct RootView: View {
     @State private var reloginInstance: Instance?
 
     var body: some View {
-        NavigationStack(path: $path) {
-            content
-                .navigationDestination(for: String.self) { uuid in
-                    if let instance = app.selected {
-                        NodeDetailView(model: app.dashboard(for: instance), uuid: uuid, admin: app.admin(for: instance))
-                    }
-                }
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            showingSettings = true
-                        } label: {
-                            Image(systemName: "gearshape")
+        TabView(selection: $tab) {
+            NavigationStack(path: $path) {
+                content
+                    .navigationDestination(for: String.self) { uuid in
+                        if let instance = app.selected {
+                            NodeDetailView(model: app.dashboard(for: instance), uuid: uuid, admin: app.admin(for: instance))
+                                .toolbar(.hidden, for: .tabBar)
                         }
-                        .accessibilityLabel("设置")
                     }
-                }
+            }
+            .tabItem { Label("首页", systemImage: "house") }
+            .tag(TabKey.home)
+
+            SettingsView()
+                .tabItem { Label("设置", systemImage: "gearshape") }
+                .tag(TabKey.settings)
         }
         .task(id: PollingKey(instanceID: app.selected?.id, isActive: scenePhase == .active, interval: interval)) {
             guard scenePhase == .active, let instance = app.selected else { return }
@@ -41,9 +42,6 @@ struct RootView: View {
         }
         .onChange(of: app.selected?.id) {
             path = []
-        }
-        .sheet(isPresented: $showingSettings) {
-            SettingsView()
         }
         .sheet(isPresented: $addingInstance) {
             NavigationStack {
@@ -98,7 +96,7 @@ struct RootView: View {
         guard app.isDemo else { return }
         switch LaunchOptions.current.screen {
         case .settings, .adminServers, .adminServer, .adminServerBottom, .adminPing, .adminPingTask:
-            showingSettings = true
+            tab = .settings
         case .add: addingInstance = true
         case .adminAdd: addingServer = true
         case .list, .empty, .detail, .detailCharts, .detailPing, .detailBottom: break
