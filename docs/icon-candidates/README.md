@@ -2,6 +2,21 @@
 
 只用来挑图标，不合入 main。选定后由 `scripts/make_icon.py` 生成正式图标。
 
+## 第六轮：推翻重来
+
+全新的四个构思，前几轮的东西一个都没用。三行分别是浅色、深色、主屏幕上的实际大小。
+
+![第六轮](round6/preview.png)
+
+| 编号 | 名字 | 想法 | SVG |
+| --- | --- | --- | --- |
+| 20 | 日食 | 一轮黑色的月亮挡住了光，边上还是亮着一圈，右上角一颗光点。再暗的时候，也有一圈光替你亮着。 | [浅色](round6/20-eclipse.svg) · [深色](round6/20-eclipse-dark.svg) |
+| 21 | 方碑 | 把一台服务器抽象成一块黑色的方碑，上面一道绿光：亮着就是在线。 | [浅色](round6/21-monolith.svg) · [深色](round6/21-monolith-dark.svg) |
+| 22 | 开关 | 一个打开的开关。服务器开着，它就是绿的。 | [浅色](round6/22-toggle.svg) · [深色](round6/22-toggle-dark.svg) |
+| 23 | 灯笼 | 夜里提一盏灯守着，灯亮着就是还在线。 | [浅色](round6/23-lantern.svg) · [深色](round6/23-lantern-dark.svg) |
+
+[四个并排的 SVG](round6/preview.svg)。本地生成：`python3 tools/designs6.py /tmp/out`，对比图：`python3 tools/board.py designs6 /tmp/out`。
+
 ## 第五轮：简单、克制
 
 每个只有一个主体、最多两种颜色，靠细腻的渐变出体积。三行分别是浅色、深色、主屏幕上的实际大小。
