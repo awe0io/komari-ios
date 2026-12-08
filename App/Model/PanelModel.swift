@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import UIKit
+import ActivityKit
 import KomariKit
 
 /// 面板级别的管理：通知设置、登录设备、远程执行命令、日志。和 `AdminModel` 一样，改动先在本机生效再提交。
@@ -7,6 +9,10 @@ import KomariKit
 @MainActor
 final class PanelModel {
     let dashboard: DashboardModel
+    /// 执行命令时灵动岛和锁屏上的实时活动。
+    @ObservationIgnored private var activity: Activity<ExecActivityAttributes>?
+    /// 切到后台后再多跑一会儿，把结果收完、更新实时活动。
+    @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     /// 用户操作失败的说明，用顶部提示显示。
     var toast: String?
 
@@ -254,6 +260,7 @@ final class PanelModel {
         do {
             let started = try await dashboard.authorizedClient().exec(command: command, clients: clients, twoFactorCode: twoFactorCode)
             run = ExecRun(command: command, clients: clients, taskId: started.taskId, isPolling: true)
+            startActivity(command: command, total: clients.count)
             poll(taskId: started.taskId)
             return .started
         } catch {
@@ -274,6 +281,11 @@ final class PanelModel {
 
     /// 每秒问一次结果，全部跑完或过了 2 分钟就停。
     private func poll(taskId: String) {
+        endBackgroundTask()
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "exec") { [weak self] in
+            // 系统在主线程上调这个回调
+            MainActor.assumeIsolated { self?.endBackgroundTask() }
+        }
         pollTask = Task { [weak self] in
             let deadline = Date().addingTimeInterval(120)
             while !Task.isCancelled, Date() < deadline {
@@ -281,13 +293,55 @@ final class PanelModel {
                 guard let self, !Task.isCancelled, self.run?.taskId == taskId else { return }
                 if let results = try? await self.dashboard.authorizedClient().execResults(taskId: taskId) {
                     for result in results { self.run?.results[result.client] = result }
+                    self.updateActivity()
                 }
                 if self.run?.isFinished == true { break }
             }
             guard let self, self.run?.taskId == taskId else { return }
             self.run?.isPolling = false
+            self.updateActivity(ending: true)
+            self.endBackgroundTask()
             await self.loadHistory()
         }
+    }
+
+    // MARK: - 实时活动
+
+    private func activityState(ending: Bool) -> ExecActivityAttributes.ContentState? {
+        guard let run else { return nil }
+        let results = run.clients.compactMap { run.results[$0] }
+        let finished = results.filter(\.isFinished).count
+        let failed = results.filter { $0.isFinished && ($0.exitCode ?? 0) != 0 }.count
+        return .init(finished: finished, failed: failed, total: run.clients.count, isDone: ending || run.isFinished)
+    }
+
+    private func startActivity(command: String, total: Int) {
+        if let old = activity {
+            Task { await old.end(nil, dismissalPolicy: .immediate) }
+            activity = nil
+        }
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let attributes = ExecActivityAttributes(command: command, panelName: dashboard.title)
+        let state = ExecActivityAttributes.ContentState(finished: 0, failed: 0, total: total, isDone: false)
+        activity = try? Activity.request(attributes: attributes, content: .init(state: state, staleDate: nil))
+    }
+
+    private func updateActivity(ending: Bool = false) {
+        guard let activity, let state = activityState(ending: ending) else { return }
+        let content = ActivityContent(state: state, staleDate: nil)
+        if state.isDone {
+            self.activity = nil
+            // 跑完在锁屏上留一会儿，让人看到结果
+            Task { await activity.end(content, dismissalPolicy: .after(Date().addingTimeInterval(5 * 60))) }
+        } else {
+            Task { await activity.update(content) }
+        }
+    }
+
+    private func endBackgroundTask() {
+        guard backgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
     }
 
     // MARK: - 演示

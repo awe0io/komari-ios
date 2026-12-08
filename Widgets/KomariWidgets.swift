@@ -1,0 +1,181 @@
+import SwiftUI
+import WidgetKit
+import ActivityKit
+
+@main
+struct KomariWidgets: WidgetBundle {
+    var body: some Widget {
+        StatusWidget()
+        ExecLiveActivity()
+    }
+}
+
+// MARK: - 服务器状态小组件
+
+struct StatusEntry: TimelineEntry {
+    var date: Date
+    var snapshot: PanelSnapshot?
+}
+
+struct StatusProvider: TimelineProvider {
+    func placeholder(in context: Context) -> StatusEntry {
+        StatusEntry(date: Date(), snapshot: .preview)
+    }
+
+    func getSnapshot(in context: Context, completion: @escaping (StatusEntry) -> Void) {
+        completion(StatusEntry(date: Date(), snapshot: context.isPreview ? (SnapshotStore.load() ?? .preview) : SnapshotStore.load()))
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<StatusEntry>) -> Void) {
+        // 数据来自 App 写的快照；App 在前台刷新和后台刷新时都会让小组件重新读
+        let entry = StatusEntry(date: Date(), snapshot: SnapshotStore.load())
+        completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(30 * 60))))
+    }
+}
+
+struct StatusWidgetView: View {
+    var entry: StatusEntry
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View {
+        Group {
+            if let snapshot = entry.snapshot {
+                switch family {
+                case .systemMedium: MediumStatusView(snapshot: snapshot)
+                case .systemLarge: LargeStatusView(snapshot: snapshot)
+                case .accessoryCircular: CircularStatusView(snapshot: snapshot)
+                case .accessoryRectangular: RectangularStatusView(snapshot: snapshot)
+                case .accessoryInline:
+                    Text("\(snapshot.onlineCount)/\(snapshot.servers.count) 在线 · \(snapshot.headline?.text ?? snapshot.panelName)")
+                default: SmallStatusView(snapshot: snapshot)
+                }
+            } else {
+                switch family {
+                case .accessoryCircular, .accessoryRectangular, .accessoryInline:
+                    Text("打开 Komari")
+                default:
+                    WidgetEmptyView()
+                }
+            }
+        }
+        .containerBackground(for: .widget) {
+            Color(uiColor: .systemBackground)
+        }
+    }
+}
+
+struct StatusWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "status", provider: StatusProvider()) { entry in
+            StatusWidgetView(entry: entry)
+        }
+        .configurationDisplayName("服务器状态")
+        .description("一眼看到服务器在不在线、有没有异常。")
+        .supportedFamilies([
+            .systemSmall, .systemMedium, .systemLarge,
+            .accessoryCircular, .accessoryRectangular, .accessoryInline,
+        ])
+    }
+}
+
+// MARK: - 执行命令的实时活动
+
+struct ExecLiveActivity: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: ExecActivityAttributes.self) { context in
+            ExecLockScreenView(attributes: context.attributes, state: context.state)
+                .padding(16)
+                .activityBackgroundTint(Color.black.opacity(0.6))
+                .activitySystemActionForegroundColor(.white)
+        } dynamicIsland: { context in
+            let state = context.state
+            return DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) {
+                    ExecSymbol(state: state)
+                        .font(.system(size: 22, weight: .semibold))
+                        .padding(.leading, 4)
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    Text("\(state.finished)/\(state.total)")
+                        .font(.system(size: 20, weight: .bold).monospacedDigit())
+                        .padding(.trailing, 4)
+                }
+                DynamicIslandExpandedRegion(.center) {
+                    Text(ExecText.title(state))
+                        .font(.system(size: 15, weight: .semibold))
+                        .lineLimit(1)
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(context.attributes.command)
+                            .font(.system(size: 13, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        ProgressView(value: Double(state.finished), total: Double(max(state.total, 1)))
+                            .tint(ExecText.tint(state))
+                    }
+                    .padding(.horizontal, 4)
+                }
+            } compactLeading: {
+                ExecSymbol(state: state)
+            } compactTrailing: {
+                Text("\(state.finished)/\(state.total)")
+                    .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(ExecText.tint(state))
+            } minimal: {
+                ExecSymbol(state: state)
+            }
+        }
+    }
+}
+
+private enum ExecText {
+    static func title(_ state: ExecActivityAttributes.ContentState) -> String {
+        if !state.isDone { return "正在执行命令" }
+        if state.failed > 0 { return "\(state.failed) 台执行失败" }
+        if state.finished < state.total { return "\(state.total - state.finished) 台没有回应" }
+        return "全部执行完成"
+    }
+
+    static func tint(_ state: ExecActivityAttributes.ContentState) -> Color {
+        if state.isDone && (state.failed > 0 || state.finished < state.total) { return .orange }
+        return .green
+    }
+}
+
+private struct ExecSymbol: View {
+    var state: ExecActivityAttributes.ContentState
+
+    var body: some View {
+        Image(systemName: state.isDone ? (ExecText.tint(state) == .green ? "checkmark.circle.fill" : "exclamationmark.circle.fill") : "apple.terminal")
+            .foregroundStyle(ExecText.tint(state))
+    }
+}
+
+private struct ExecLockScreenView: View {
+    var attributes: ExecActivityAttributes
+    var state: ExecActivityAttributes.ContentState
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            ExecSymbol(state: state)
+                .font(.system(size: 28, weight: .semibold))
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(ExecText.title(state))
+                        .font(.system(size: 15, weight: .semibold))
+                    Spacer()
+                    Text("\(state.finished)/\(state.total) 台")
+                        .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                }
+                Text(attributes.command)
+                    .font(.system(size: 13, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                ProgressView(value: Double(state.finished), total: Double(max(state.total, 1)))
+                    .tint(ExecText.tint(state))
+            }
+        }
+        .foregroundStyle(.white)
+    }
+}

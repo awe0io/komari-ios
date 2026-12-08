@@ -8,12 +8,29 @@ struct ServerListView: View {
     var onRelogin: () -> Void
 
     @State private var query = ""
+    @State private var styling: DashboardModel.Entry?
+
+    /// 置顶的单独放最上面一组，其余按面板的分组。
+    private var sections: [DashboardModel.NodeGroup] {
+        let groups = model.groups(matching: query)
+        let pinned = groups.flatMap(\.entries).filter { style($0)?.pinned == true }
+        guard !pinned.isEmpty else { return groups }
+        let ids = Set(pinned.map(\.id))
+        let rest = groups
+            .map { DashboardModel.NodeGroup(title: $0.title, entries: $0.entries.filter { !ids.contains($0.id) }) }
+            .filter { !$0.entries.isEmpty }
+        return [DashboardModel.NodeGroup(title: "置顶", entries: pinned)] + rest
+    }
+
+    private func style(_ entry: DashboardModel.Entry) -> ServerStyle? {
+        app.style(entry.id, in: model.instance)
+    }
 
     var body: some View {
-        let groups = model.groups(matching: query)
+        let groups = sections
         List {
             Section {
-                OverviewCard(model: model, onRelogin: onRelogin)
+                OverviewCard(model: model, headline: app.headline(for: model.instance), onRelogin: onRelogin)
             }
 
             if !model.hasLoaded {
@@ -57,12 +74,13 @@ struct ServerListView: View {
                 ForEach(groups) { group in
                     ForEach(Array(group.entries.enumerated()), id: \.element.id) { index, entry in
                         Section {
-                            ServerRow(entry: entry)
+                            ServerRow(entry: entry, style: style(entry))
                                 .background {
                                     // 整张卡片可点，不要系统行尾的箭头
                                     NavigationLink(value: entry.node.uuid) { EmptyView() }
                                         .opacity(0)
                                 }
+                                .contextMenu { menu(for: entry) }
                         } header: {
                             if groups.count > 1, index == 0 {
                                 Text(group.title)
@@ -99,7 +117,35 @@ struct ServerListView: View {
         .refreshable {
             await model.refresh(full: true)
         }
+        .sheet(item: $styling) { entry in
+            ServerStyleSheet(
+                name: entry.node.displayName,
+                region: entry.node.region,
+                style: style(entry) ?? ServerStyle()
+            ) { newStyle in
+                withMotion { app.setStyle(newStyle, for: entry.id, in: model.instance) }
+            }
+        }
         .modifier(SearchWhenLong(isEnabled: model.nodes.count > 6, text: $query))
+    }
+}
+
+extension ServerListView {
+    @ViewBuilder
+    fileprivate func menu(for entry: DashboardModel.Entry) -> some View {
+        let current = style(entry) ?? ServerStyle()
+        Button {
+            var next = current
+            next.pinned.toggle()
+            withMotion { app.setStyle(next, for: entry.id, in: model.instance) }
+        } label: {
+            Label(current.pinned ? "取消置顶" : "置顶", systemImage: current.pinned ? "pin.slash" : "pin")
+        }
+        Button {
+            styling = entry
+        } label: {
+            Label("更换图标", systemImage: "paintpalette")
+        }
     }
 }
 
@@ -122,15 +168,34 @@ private struct SearchWhenLong: ViewModifier {
 /// 在线数量、总网速、总流量，以及刷新状态。
 struct OverviewCard: View {
     let model: DashboardModel
+    var headline: Headline?
     var onRelogin: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Text(model.title)
-                    .font(Typo.caption)
-                    .foregroundStyle(Palette.secondary)
-                    .lineLimit(1)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(tone)
+                            .frame(width: 8, height: 8)
+                        Text(headline?.text ?? model.title)
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(Palette.text)
+                            .lineLimit(2)
+                            .contentTransition(.opacity)
+                    }
+                    if let detail = headline?.detail {
+                        Text(detail)
+                            .font(Typo.secondaryBody)
+                            .foregroundStyle(Palette.secondary)
+                            .lineLimit(1)
+                            .padding(.leading, 16)
+                            .contentTransition(.opacity)
+                    }
+                }
+                .motion(Motion.standard, value: headline)
+                .accessibilityElement(children: .combine)
                 Spacer(minLength: 8)
                 RefreshState(model: model)
             }
@@ -160,12 +225,20 @@ struct OverviewCard: View {
                 .accessibilityLabel("总上传 \(KomariFormat.speed(model.totalUploadSpeed))，总下载 \(KomariFormat.speed(model.totalDownloadSpeed))")
             }
 
-            Text("总流量 ↑ \(KomariFormat.bytes(model.totalUploaded))  ↓ \(KomariFormat.bytes(model.totalDownloaded))")
-                .font(Typo.caption.monospacedDigit())
-                .liveNumber(model.totalUploaded + model.totalDownloaded)
-                .foregroundStyle(Palette.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+            HStack(spacing: 8) {
+                Text("总流量 ↑ \(KomariFormat.bytes(model.totalUploaded))  ↓ \(KomariFormat.bytes(model.totalDownloaded))")
+                    .liveNumber(model.totalUploaded + model.totalDownloaded)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 8)
+                if headline != nil {
+                    Text(model.title)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            .font(Typo.caption.monospacedDigit())
+            .foregroundStyle(Palette.secondary)
 
             if let issue = model.authIssue {
                 Button(action: onRelogin) {
@@ -188,6 +261,15 @@ struct OverviewCard: View {
             }
         }
         .padding(.vertical, 6)
+    }
+
+    private var tone: Color {
+        switch headline?.tone {
+        case .good?: return Palette.success
+        case .warning?: return Palette.warning
+        case .bad?: return Palette.danger
+        case nil: return Palette.tertiary
+        }
     }
 
     private func issueText(_ issue: KomariError) -> String {
@@ -249,15 +331,13 @@ private struct RefreshState: View {
 /// 一台服务器：名字和运行时间 → CPU / 内存 / 硬盘三栏（大数字 + 进度条 + 用量）→ 网速和负载。
 struct ServerRow: View {
     let entry: DashboardModel.Entry
+    var style: ServerStyle?
 
     var body: some View {
         let status = entry.status
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
-                if let region = entry.node.region, !region.isEmpty {
-                    Text(region)
-                        .font(.system(size: 20))
-                }
+                ServerIcon(region: entry.node.region, style: style, size: 26)
                 Text(entry.node.displayName)
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(entry.isOnline ? Palette.text : Palette.secondary)

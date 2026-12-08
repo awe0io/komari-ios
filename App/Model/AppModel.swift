@@ -11,6 +11,8 @@ final class AppModel {
     private(set) var selectedID: UUID?
     /// 刚删除、还可以撤销的面板。
     private(set) var pendingDeletion: Instance?
+    /// 每台服务器在本机的个性化（置顶、图标），键是“面板 id.服务器 uuid”。
+    private(set) var serverStyles: [String: ServerStyle] = [:]
 
     let isDemo: Bool
 
@@ -18,6 +20,7 @@ final class AppModel {
     @ObservationIgnored private var admins: [UUID: AdminModel] = [:]
     @ObservationIgnored private var purgeTask: Task<Void, Never>?
     @ObservationIgnored private let defaults = UserDefaults.standard
+    @ObservationIgnored var lastSnapshotAt = Date.distantPast
 
     private static let instancesKey = "instances.v1"
     private static let selectedKey = "selectedInstance.v1"
@@ -29,6 +32,7 @@ final class AppModel {
             if launch.screen != .empty {
                 instances = [DemoData.instance]
                 selectedID = DemoData.instance.id
+                serverStyles = DemoData.serverStyles
             }
         } else {
             load()
@@ -171,6 +175,26 @@ final class AppModel {
         if let raw = defaults.string(forKey: Self.selectedKey) {
             selectedID = UUID(uuidString: raw)
         }
+        if let data = defaults.data(forKey: Self.stylesKey),
+           let saved = try? JSONDecoder().decode([String: ServerStyle].self, from: data) {
+            serverStyles = saved
+        }
+    }
+
+    static let stylesKey = "serverStyles.v1"
+
+    func style(_ uuid: String, in instance: Instance) -> ServerStyle? {
+        serverStyles["\(instance.id.uuidString).\(uuid)"]
+    }
+
+    func setStyle(_ style: ServerStyle, for uuid: String, in instance: Instance) {
+        let key = "\(instance.id.uuidString).\(uuid)"
+        serverStyles[key] = style.isDefault ? nil : style
+        guard !isDemo else { return }
+        if let data = try? JSONEncoder().encode(serverStyles) {
+            defaults.set(data, forKey: Self.stylesKey)
+        }
+        lastSnapshotAt = .distantPast
     }
 
     private func save() {
@@ -185,7 +209,8 @@ final class AppModel {
 /// 启动参数。`-demo` 用内置的示例数据，CI 截图用；`-demo-screen <名字>` 直接打开某个页面。
 struct LaunchOptions {
     enum Screen: String {
-        case list, detail, settings, add, empty, admin, pair, scan
+        case list, detail, settings, add, empty, admin, pair, scan, widgets
+        case serverStyle = "server-style"
         case detailCharts = "detail-charts"
         case detailBottom = "detail-bottom"
         case detailPing = "detail-ping"
