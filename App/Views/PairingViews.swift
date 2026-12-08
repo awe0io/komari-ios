@@ -153,7 +153,7 @@ private struct ScannerMask: View {
             ZStack {
                 Path { path in
                     path.addRect(CGRect(origin: .zero, size: proxy.size))
-                    path.addRoundedRect(in: frame, cornerSize: CGSize(width: 24, height: 24), style: .continuous)
+                    path.addRoundedRect(in: frame, cornerSize: CGSize(width: 29, height: 29), style: .continuous)
                 }
                 .fill(Color.black.opacity(0.45), style: FillStyle(eoFill: true))
 
@@ -213,7 +213,7 @@ private struct ScannerGlassButton: View {
         let icon = Image(systemName: systemImage)
             .font(.system(size: 18, weight: .semibold))
             .foregroundStyle(isOn ? Color.yellow : Color.white)
-            .frame(width: 52, height: 52)
+            .frame(width: 38, height: 38)
             .contentShape(Circle())
         Group {
             #if compiler(>=6.2)
@@ -222,11 +222,11 @@ private struct ScannerGlassButton: View {
                     .buttonStyle(.glass)
                     .buttonBorderShape(.circle)
             } else {
-                Button(action: action) { icon.background(.ultraThinMaterial, in: Circle()) }
+                Button(action: action) { icon.padding(5).background(.ultraThinMaterial, in: Circle()) }
                     .buttonStyle(.plain)
             }
             #else
-            Button(action: action) { icon.background(.ultraThinMaterial, in: Circle()) }
+            Button(action: action) { icon.padding(5).background(.ultraThinMaterial, in: Circle()) }
                 .buttonStyle(.plain)
             #endif
         }
