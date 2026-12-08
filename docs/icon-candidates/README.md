@@ -2,6 +2,21 @@
 
 只用来挑图标，不合入 main。选定后由 `scripts/make_icon.py` 生成正式图标。
 
+## 第五轮：简单、克制
+
+每个只有一个主体、最多两种颜色，靠细腻的渐变出体积。三行分别是浅色、深色、主屏幕上的实际大小。
+
+![第五轮](round5/preview.png)
+
+| 编号 | 名字 | 想法 | SVG |
+| --- | --- | --- | --- |
+| 16 | 在线环 | 一圈快要合上的环，一颗发光的小球（Komari，小毬）沿着环往前走：在线时长一点点攒满。 | [浅色](round5/16-uptime.svg) · [深色](round5/16-uptime-dark.svg) |
+| 17 | 陀螺 | Komari 念起来是 koma（陀螺）加 mari（毬）。陀螺一直转就不会倒，服务器也一样。 | [浅色](round5/17-koma.svg) · [深色](round5/17-koma-dark.svg) |
+| 18 | 风筝 | 风筝在天上就是“在线”，线一直连在你手里。 | [浅色](round5/18-kite.svg) · [深色](round5/18-kite-dark.svg) |
+| 19 | 小毬 | 一颗悬着的绿色小球，就是名字本身，也是“在线”的那盏绿灯。 | [浅色](round5/19-mari.svg) · [深色](round5/19-mari-dark.svg) |
+
+[四个并排的 SVG](round5/round5-preview.svg)。本地生成：`python3 tools/designs5.py /tmp/out`（纯 Python 标准库）。
+
 ## 第三轮：分层矢量 + 系统液态玻璃
 
 这一轮每个图标都是几块简单的大形状，分前后几层，做成 Icon Composer 的 `.icon`，玻璃质感、深色和着色模式由系统渲染（下图是 Xcode 自带的 `ictool` 在云端渲染的真实效果；三行分别是浅色、深色、着色，最下面是主屏幕上的实际大小）。

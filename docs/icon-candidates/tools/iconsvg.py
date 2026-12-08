@@ -28,6 +28,54 @@ def icon_color(hexstr, alpha=1.0):
     return f"srgb:{r:.5f},{g:.5f},{b:.5f},{alpha:.5f}"
 
 
+class Gradient:
+    """线性或径向渐变；stops 是 [(位置 0–1, 颜色, 不透明度)]。坐标用 1024 画布。"""
+
+    def __init__(self, kind, coords, stops):
+        self.kind = kind
+        self.coords = coords
+        self.stops = [(o, rgb(c), a) for o, c, a in stops]
+        self.raw = stops
+
+    def t(self, x, y):
+        if self.kind == "linear":
+            x1, y1, x2, y2 = self.coords
+            dx, dy = x2 - x1, y2 - y1
+            return ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy)
+        cx, cy, r, ry = self.coords
+        return math.hypot((x - cx) / r, (y - cy) / ry)
+
+    def at(self, x, y):
+        t = min(1.0, max(0.0, self.t(x, y)))
+        stops = self.stops
+        if t <= stops[0][0]:
+            return stops[0][1], stops[0][2]
+        for (o0, c0, a0), (o1, c1, a1) in zip(stops, stops[1:]):
+            if t <= o1:
+                k = (t - o0) / (o1 - o0) if o1 > o0 else 0
+                return tuple(c0[i] + (c1[i] - c0[i]) * k for i in range(3)), a0 + (a1 - a0) * k
+        return stops[-1][1], stops[-1][2]
+
+    def svg(self, gid):
+        stops = "".join(f'<stop offset="{o:.3f}" stop-color="{c}" stop-opacity="{a:.3f}"/>' for o, c, a in self.raw)
+        if self.kind == "linear":
+            x1, y1, x2, y2 = self.coords
+            return (f'<linearGradient id="{gid}" gradientUnits="userSpaceOnUse" x1="{x1}" y1="{y1}" '
+                    f'x2="{x2}" y2="{y2}">{stops}</linearGradient>')
+        cx, cy, r, ry = self.coords
+        return (f'<radialGradient id="{gid}" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" '
+                f'gradientTransform="translate({cx} {cy}) scale({r} {ry})">{stops}</radialGradient>')
+
+
+def linear(x1, y1, x2, y2, *stops):
+    return Gradient("linear", (x1, y1, x2, y2), stops)
+
+
+def radial(cx, cy, r, *stops, ry=None):
+    """径向渐变；给 ry 就是椭圆形的（例如地上的影子）。"""
+    return Gradient("radial", (cx, cy, r, ry or r), stops)
+
+
 # ---------- 几何 ----------
 
 def area(poly):
@@ -296,9 +344,10 @@ class Icon:
         scale = size / CANVAS
         for group in reversed(self.groups):
             for layer in reversed(group.layers):
-                for shape in reversed(layer.shapes):
+                for shape in layer.shapes:
                     color = layer.dark_color if (dark and layer.dark_color) else shape.color
-                    col = rgb(color)
+                    grad = color if isinstance(color, Gradient) else None
+                    col = None if grad else rgb(color)
                     alpha = shape.opacity * layer.opacity
                     cov = rasterize(shape.polys, size, scale, ss)
                     for (py, x0, vals) in cov:
@@ -307,6 +356,9 @@ class Icon:
                             if v <= 0:
                                 continue
                             a = v * alpha
+                            if grad:
+                                col, ga = grad.at((x0 + i + 0.5) / scale, (py + 0.5) / scale)
+                                a *= ga
                             px = row[x0 + i]
                             px[0] += (col[0] - px[0]) * a
                             px[1] += (col[1] - px[1]) * a
@@ -454,6 +506,7 @@ def squircle_path(size=CANVAS, n=5.0, steps=256):
 
 def icon_svg_body(icon, dark=False, prefix="i"):
     top, bottom = icon.dark_background if (dark and icon.dark_background) else icon.background
+    grads = []
     out = [
         "<defs>",
         f'<linearGradient id="{prefix}-bg" x1="0" y1="0" x2="0" y2="1">'
@@ -461,6 +514,7 @@ def icon_svg_body(icon, dark=False, prefix="i"):
         f'<clipPath id="{prefix}-mask"><path d="{squircle_path()}"/></clipPath>',
         f'<filter id="{prefix}-shadow" x="-30%" y="-30%" width="160%" height="160%">'
         f'<feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#000000" flood-opacity="{0.35 if dark else 0.22}"/></filter>',
+        "%GRADIENTS%",
         "</defs>",
         f'<g clip-path="url(#{prefix}-mask)">',
         f'<rect width="{CANVAS}" height="{CANVAS}" fill="url(#{prefix}-bg)"/>',
@@ -472,13 +526,17 @@ def icon_svg_body(icon, dark=False, prefix="i"):
             out.append(f'<g data-layer="{layer.name}"{op}>')
             for shape in layer.shapes:
                 color = layer.dark_color if (dark and layer.dark_color) else shape.color
+                if isinstance(color, Gradient):
+                    gid = f"{prefix}-g{len(grads)}"
+                    grads.append(color.svg(gid))
+                    color = f"url(#{gid})"
                 d = " ".join("M" + " L".join(f"{x:.1f} {y:.1f}" for x, y in poly) + " Z" for poly in shape.polys)
                 sop = f' fill-opacity="{shape.opacity:.3f}"' if shape.opacity != 1.0 else ""
                 out.append(f'<path fill="{color}"{sop} d="{d}"/>')
             out.append("</g>")
         out.append("</g>")
     out.append("</g>")
-    return "\n".join(out)
+    return "\n".join(out).replace("%GRADIENTS%", "\n".join(grads))
 
 
 def icon_svg(icon, dark=False):
