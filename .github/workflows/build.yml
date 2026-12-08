@@ -31,6 +31,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: 算版本号
+        # 每次发版最后一位加一，到 9 以后进位到中间一位，中间到 9 再进到第一位（0.1.9 → 0.2.0，0.9.9 → 1.0.0）。
+        # 以最新一个 Release 的版本为准；还没有 Release 时用 project.yml 里的 MARKETING_VERSION。
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=$(sed -nE 's/^ *MARKETING_VERSION: *"?([^"]+)"?/\1/p' project.yml | head -1)
+          latest=$(gh release list --limit 1 --json tagName -q '.[0].tagName' 2>/dev/null || true)
+          if [ -z "$latest" ]; then
+            version="$base"
+          else
+            v="${latest#v}"; v="${v%%-build*}"
+            IFS=. read -r major minor patch <<< "$v"
+            patch=$((patch + 1))
+            if [ "$patch" -gt 9 ]; then patch=0; minor=$((minor + 1)); fi
+            if [ "$minor" -gt 9 ]; then minor=0; major=$((major + 1)); fi
+            version="$major.$minor.$patch"
+          fi
+          echo "上一个 Release：${latest:-无}，这次的版本：$version（构建 ${{ github.run_number }}）"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
       - name: KomariKit 单元测试
         working-directory: Packages/KomariKit
         run: |
@@ -48,7 +69,7 @@ jobs:
           xcodebuild -project Komari.xcodeproj -scheme Komari -configuration Debug \
             -destination "generic/platform=iOS Simulator" \
             -derivedDataPath build/sim \
-            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build-sim.log | xcbeautify --renderer github-actions
 
       - name: 后台启动模拟器
@@ -62,7 +83,7 @@ jobs:
             -destination "generic/platform=iOS" \
             -archivePath build/Komari.xcarchive \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             archive 2>&1 | tee build-device.log | xcbeautify --renderer github-actions
           mkdir -p build/ipa/Payload
           cp -R build/Komari.xcarchive/Products/Applications/Komari.app build/ipa/Payload/
@@ -81,7 +102,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BUILD: ${{ github.run_number }}
         run: |
-          version=$(sed -nE 's/^ *MARKETING_VERSION: *"?([^"]+)"?/\1/p' project.yml | head -1)
+          version="$VERSION"
           ipa="build/Komari-${version}-${BUILD}-unsigned.ipa"
           cp build/Komari-unsigned.ipa "$ipa"
           gh release create "v${version}-build.${BUILD}" "$ipa" \

@@ -10,7 +10,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.2.0"
+    # 只是起点；发版时 CI 按上一个 Release 自动加一（见 .github/workflows/build.yml）
+    MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
 
 packages:
