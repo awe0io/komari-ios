@@ -185,7 +185,7 @@ final class AppModel {
 /// 启动参数。`-demo` 用内置的示例数据，CI 截图用；`-demo-screen <名字>` 直接打开某个页面。
 struct LaunchOptions {
     enum Screen: String {
-        case list, detail, settings, add, empty, admin, pair
+        case list, detail, settings, add, empty, admin, pair, scan
         case detailCharts = "detail-charts"
         case detailBottom = "detail-bottom"
         case detailPing = "detail-ping"
