@@ -19,7 +19,7 @@ struct InstanceEditorView: View {
 
     @State private var address = ""
     @State private var name = ""
-    @State private var auth: AuthMode = .guest
+    @State private var auth: AuthMode = .password
     @State private var username = ""
     @State private var apiKey = ""
     @State private var password = ""
@@ -84,7 +84,7 @@ struct InstanceEditorView: View {
                 .pickerStyle(.menu)
 
                 switch auth {
-                case .guest, .app:
+                case .app:
                     EmptyView()
                 case .apiKey:
                     LabeledContent("API Key") {
@@ -278,7 +278,7 @@ struct InstanceEditorView: View {
     private var canConnect: Bool {
         guard !address.trimmed.isEmpty else { return false }
         switch auth {
-        case .guest, .app: return true
+        case .app: return true
         case .apiKey: return !apiKey.trimmed.isEmpty
         case .password: return !username.trimmed.isEmpty && !password.isEmpty
         }
@@ -389,7 +389,7 @@ struct InstanceEditorView: View {
                 twoFactor = ""
 
                 var text = "Komari \(version.version ?? "")"
-                if verified.me.isLoggedIn, auth != .guest { text += " · 已登录" }
+                if verified.me.isLoggedIn { text += " · 已登录" }
                 testResult = .ok(text)
             } catch is CancellationError {
                 return
@@ -405,8 +405,6 @@ struct InstanceEditorView: View {
         var secrets: [SecretKind: String] = [:]
         let credential: Credential
         switch auth {
-        case .guest:
-            credential = .none
         case .app:
             // 扫码绑定的会话已经在钥匙串里，只验证地址和会话还有效
             guard case .edit(let id) = mode, let token = app.instance(id)?.secret(.session) else {

@@ -1,11 +1,10 @@
 import Foundation
 import KomariKit
 
-/// 登录方式。
+/// 登录方式。这个 App 给面板管理员用，没有游客。
 enum AuthMode: String, Codable, CaseIterable, Identifiable {
-    case guest
-    case apiKey
     case password
+    case apiKey
     /// 扫面板后台“绑定 App”页面的二维码，领到一个这台手机专属的会话
     case app
 
@@ -13,7 +12,6 @@ enum AuthMode: String, Codable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .guest: return "游客"
         case .apiKey: return "API Key"
         case .password: return "账号密码"
         case .app: return "扫码绑定"
@@ -22,11 +20,16 @@ enum AuthMode: String, Codable, CaseIterable, Identifiable {
 
     var footer: String {
         switch self {
-        case .guest: return "游客只能看到公开的服务器。"
-        case .apiKey: return "API Key 在面板后台的设置里生成，能看到隐藏的服务器。"
-        case .password: return "用面板后台的账号登录，能看到隐藏的服务器。密码只存在本机钥匙串里。"
+        case .apiKey: return "API Key 在面板后台的设置里生成。"
+        case .password: return "用面板后台的管理员账号登录。密码只存在本机钥匙串里。"
         case .app: return "用面板后台“绑定 App”页面的二维码添加，不保存密码。在那个页面解绑后，这里要重新扫码。"
         }
+    }
+
+    /// 旧版本存过“游客”（guest）。读到认不出的值就当作还没填账号密码，首页会提示去登录。
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = AuthMode(rawValue: raw) ?? .password
     }
 }
 
@@ -35,7 +38,7 @@ struct Instance: Codable, Identifiable, Hashable {
     var id = UUID()
     var name: String
     var url: URL
-    var auth: AuthMode = .guest
+    var auth: AuthMode = .password
     var username = ""
 
     var address: String { KomariAddress.display(url) }
@@ -65,8 +68,6 @@ extension Instance {
     /// 当前保存的凭据。账号密码方式用登录后拿到的会话。
     var credential: Credential {
         switch auth {
-        case .guest:
-            return .none
         case .apiKey:
             return secret(.apiKey).map(Credential.apiKey) ?? .none
         case .password, .app:

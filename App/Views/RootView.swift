@@ -56,7 +56,7 @@ struct RootView: View {
             }
         }
         .sheet(isPresented: $addingServer) {
-            if let admin = app.selected.flatMap({ app.admin(for: $0) }) {
+            if let admin = app.selected.map({ app.admin(for: $0) }) {
                 NavigationStack {
                     AddServerView(admin: admin)
                 }

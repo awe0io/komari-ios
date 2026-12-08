@@ -50,9 +50,8 @@ final class AppModel {
         return model
     }
 
-    /// 管理后台。游客没有权限，返回 nil。
-    func admin(for instance: Instance) -> AdminModel? {
-        guard instance.auth != .guest else { return nil }
+    /// 管理后台。
+    func admin(for instance: Instance) -> AdminModel {
         if let existing = admins[instance.id] { return existing }
         let model = AdminModel(dashboard: dashboard(for: instance))
         admins[instance.id] = model

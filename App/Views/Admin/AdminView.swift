@@ -2,17 +2,16 @@ import SwiftUI
 import UIKit
 import KomariKit
 
-/// 底栏“后台”标签：管理当前面板的服务器、延迟监测、执行命令、通知、登录设备和日志。游客登录或还没有面板时，说明原因并给出下一步。
+/// 底栏“后台”标签：管理当前面板的服务器、延迟监测、执行命令、通知、登录设备和日志。还没有面板时给出“添加面板”。
 struct AdminView: View {
     @Environment(AppModel.self) private var app
 
     @State private var path: [AdminRoute] = AdminRoute.demoPath
     @State private var addingInstance = false
-    @State private var editingInstance: Instance?
     @State private var addingServer = false
 
     private var admin: AdminModel? {
-        app.selected.flatMap { app.admin(for: $0) }
+        app.selected.map { app.admin(for: $0) }
     }
 
     var body: some View {
@@ -34,7 +33,7 @@ struct AdminView: View {
                             case .logs: PanelLogsView(panel: admin.panel)
                             }
                         } else {
-                            ContentUnavailableView("游客不能管理面板", systemImage: "lock")
+                            ContentUnavailableView("还没有添加面板", systemImage: "server.rack")
                         }
                     }
                     .toolbar(.hidden, for: .tabBar)
@@ -55,11 +54,6 @@ struct AdminView: View {
                 InstanceEditorView(mode: .add)
             }
         }
-        .sheet(item: $editingInstance) { instance in
-            NavigationStack {
-                InstanceEditorView(mode: .edit(instance.id))
-            }
-        }
         .sheet(isPresented: $addingServer) {
             if let admin {
                 NavigationStack {
@@ -71,21 +65,8 @@ struct AdminView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let instance = app.selected {
-            if let admin {
-                manageList(admin: admin, instance: instance)
-            } else {
-                ContentUnavailableView {
-                    Label("游客不能管理面板", systemImage: "lock")
-                } description: {
-                    Text("“\(instance.name)”现在是游客登录。改用 API Key 或账号密码登录后，就能在这里管理服务器和延迟监测。")
-                } actions: {
-                    Button("更改登录方式") { editingInstance = instance }
-                        .buttonStyle(.borderedProminent)
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.large)
-                }
-            }
+        if let instance = app.selected, let admin {
+            manageList(admin: admin, instance: instance)
         } else {
             ContentUnavailableView {
                 Label("还没有添加面板", systemImage: "server.rack")
