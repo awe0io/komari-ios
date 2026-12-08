@@ -69,6 +69,24 @@
 - 管理操作先在本机生效再提交，同一台服务器的提交排队依次发；失败时退回原样并用顶部提示说明。
 - agent 令牌只在拷贝安装命令时现取，不显示、不保存、不写日志。
 
+## 动效
+
+取值都在 `App/Design/Motion.swift`，不要在页面里另写时长：
+
+| 名字 | 取值 | 用在 |
+| --- | --- | --- |
+| `Motion.quick` | easeOut 120ms | 按钮按下、勾选、“已拷贝” |
+| `Motion.standard` | easeInOut 220ms | 列表增删和换位置、撤销条、展开、图表切换范围时的淡入淡出 |
+| `Motion.spring` | 弹簧 response 0.36 / damping 0.86 | 顶部提示出现、扫码成功、绑定结果 |
+| `Motion.data` | easeInOut 350ms | 实时数据：数字逐位滚动（`.liveNumber`）、进度条伸缩和变色 |
+
+- 用 `withMotion`、`.motion(_:value:)` 代替 `withAnimation`、`.animation`，它们会遵守系统的“减弱动态效果”：开了以后不做位移和缩放，只留 150ms 淡入淡出。
+- 实时变化的数字一律 `.liveNumber(值)`：网速、百分比、用量、在线数、负载、后台各项的数量。
+- 服务器上线、下线时卡片换位置有过渡；加载完时骨架淡成真数据。
+- 扫码认出二维码：取景框变绿、收到 94%，配成功触感，0.35 秒后关闭相机页。
+- 触感：成功（扫码、绑定、拷贝、测试通知已发送、执行命令全部跑完）、警告（顶部错误提示出现）、失败（绑定失败）。
+- 不做纯装饰的循环动画。
+
 ## 演示模式
 
 启动参数 `-demo` 使用内置示例数据，`-demo-screen list|detail|detail-charts|detail-ping|detail-bottom|settings|add|empty|pair|admin|admin-exec|admin-notify|admin-sessions|admin-logs|admin-servers|admin-server|admin-server-bottom|admin-add|admin-ping|admin-ping-task` 直接打开某个页面（详情页的几个会自动滚到图表、延迟或底部，admin-server-bottom 滚到编辑页底部，admin-add 会模拟添加一台停在安装命令）。页面准备好后应用会在自己的 tmp 目录写 `demo-ready` 标记，截图脚本等到它再截，不靠固定等待时间。CI 用它截图，评审界面时以截图为准。截图不对劲时，手动运行工作流并勾选“诊断”，会多出分时截图、主线程调用栈和日志（截图产物的 `diag/` 目录）。

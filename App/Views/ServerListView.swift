@@ -74,6 +74,9 @@ struct ServerListView: View {
         }
         .listStyle(.insetGrouped)
         .listSectionSpacing(12)
+        // 服务器上线、下线时卡片换位置；加载完时骨架换成真数据
+        .motion(Motion.standard, value: model.entries.map { "\($0.node.uuid)\($0.isOnline)" })
+        .motion(Motion.standard, value: model.hasLoaded)
         // 第一个分组（概览卡片）没有标题，系统默认还是留出标题的高度；收紧，和设置页的间距一致
         .contentMargins(.top, 12, for: .scrollContent)
         .navigationTitle("服务器")
@@ -137,6 +140,7 @@ struct OverviewCard: View {
                     Text("\(model.onlineCount)")
                         .font(Typo.statValue)
                         .foregroundStyle(Palette.text)
+                        .liveNumber(model.onlineCount)
                     Text("/ \(model.nodes.count) 在线")
                         .font(Typo.secondaryStrong)
                         .foregroundStyle(Palette.secondary)
@@ -158,6 +162,7 @@ struct OverviewCard: View {
 
             Text("总流量 ↑ \(KomariFormat.bytes(model.totalUploaded))  ↓ \(KomariFormat.bytes(model.totalDownloaded))")
                 .font(Typo.caption.monospacedDigit())
+                .liveNumber(model.totalUploaded + model.totalDownloaded)
                 .foregroundStyle(Palette.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -202,6 +207,7 @@ private struct SpeedLabel: View {
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(Palette.secondary)
             Text(value)
+                .liveNumber(value)
         }
     }
 }
@@ -283,6 +289,7 @@ struct ServerRow: View {
                     Spacer(minLength: 8)
                     if let load = status.load {
                         Text("负载 \(KomariFormat.load(load))")
+                            .liveNumber(load)
                     }
                 }
                 .font(Typo.caption.monospacedDigit())
@@ -332,6 +339,7 @@ private struct Metric: View {
                 .foregroundStyle(Palette.text)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+                .liveNumber(fraction)
             UsageBar(fraction: fraction)
                 .frame(height: 4)
             Text(detail ?? " ")
@@ -339,6 +347,7 @@ private struct Metric: View {
                 .foregroundStyle(Palette.tertiary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
+                .liveNumber(detail)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

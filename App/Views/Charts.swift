@@ -52,6 +52,9 @@ struct HistoryCard: View {
                     }
                 }
                 .frame(height: 180)
+                // 切换时间范围：旧图先变淡，新数据到了再淡入
+                .motion(Motion.standard, value: history.isLoading)
+                .motion(Motion.standard, value: points.isEmpty)
 
                 if let summary = summaryText(points) {
                     Text(summary)

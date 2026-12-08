@@ -101,6 +101,7 @@ struct MetricTile: View {
                 .foregroundStyle(Palette.text)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
+                .liveNumber(value)
             if let fraction {
                 UsageBar(fraction: fraction)
                     .frame(height: 6)
@@ -111,6 +112,7 @@ struct MetricTile: View {
                     .foregroundStyle(Palette.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
+                    .liveNumber(detail)
             }
         }
         .padding(16)
@@ -137,6 +139,8 @@ struct UsageBar: View {
                     .frame(width: max(proxy.size.width * clamped, clamped > 0 ? proxy.size.height : 0))
             }
         }
+        // 新数据到来时进度条平滑地伸缩，颜色跟着过渡
+        .motion(Motion.data, value: clamped)
         .accessibilityElement()
         .accessibilityValue(KomariFormat.percent(fraction: clamped))
     }
@@ -234,6 +238,6 @@ struct PrimaryButtonStyle: ButtonStyle {
         .frame(maxWidth: .infinity, minHeight: 50)
         .background(Palette.accent.opacity(isEnabled ? 1 : 0.4), in: Capsule())
         .opacity(configuration.isPressed ? 0.8 : 1)
-        .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+        .motion(Motion.quick, value: configuration.isPressed)
     }
 }

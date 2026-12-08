@@ -168,6 +168,7 @@ private struct AdminEntryRow: View {
             LabeledContent(title) {
                 if let count {
                     Text("\(count)")
+                        .liveNumber(count)
                         .monospacedDigit()
                 } else if let value {
                     Text(value)

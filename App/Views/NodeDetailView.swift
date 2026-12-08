@@ -115,6 +115,7 @@ struct NodeDetailView: View {
                 .minimumScaleFactor(0.8)
         }
         .padding(.horizontal, 4)
+        .motion(Motion.standard, value: status?.isOnline)
     }
 
     private func headerText(node: Node, status: NodeStatus?) -> String {

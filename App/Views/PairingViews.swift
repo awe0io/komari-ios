@@ -16,6 +16,7 @@ struct QRScannerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var access = CameraAccess.current
     @State private var torchOn = false
+    @State private var found = false
 
     private let hasTorch = CameraAccess.hasTorch
     private var showsTorch: Bool { demo || (access == .authorized && hasTorch) }
@@ -28,16 +29,21 @@ struct QRScannerView: View {
             case .authorized where demo:
                 LinearGradient(colors: [Color(white: 0.32), Color(white: 0.12)], startPoint: .top, endPoint: .bottom)
                     .ignoresSafeArea()
-                ScannerMask()
+                ScannerMask(found: found)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
             case .authorized:
                 CameraPreview { value in
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
-                    onScan(value)
+                    // 先让取景框变绿、收一下，看清“扫到了”，再关掉相机页
+                    withMotion(Motion.spring) { found = true }
+                    Task {
+                        try? await Task.sleep(for: .seconds(0.35))
+                        onScan(value)
+                    }
                 }
                 .ignoresSafeArea()
-                ScannerMask()
+                ScannerMask(found: found)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
             case .notDetermined:
@@ -145,6 +151,8 @@ struct QRScannerView: View {
 
 /// 暗色遮罩，中间挖出取景框，四个角画圆角括号。取景框在整屏正中。
 private struct ScannerMask: View {
+    var found = false
+
     var body: some View {
         GeometryReader { proxy in
             let side = min(proxy.size.width - 120, 300)
@@ -158,8 +166,9 @@ private struct ScannerMask: View {
                 .fill(Color.black.opacity(0.45), style: FillStyle(eoFill: true))
 
                 ViewfinderCorners(radius: 32, length: 44)
-                    .stroke(.white, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                    .stroke(found ? Palette.success : .white, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                     .frame(width: side + 6, height: side + 6)
+                    .scaleEffect(found && !Motion.reduceMotion ? 0.94 : 1)
                     .position(x: frame.midX, y: frame.midY)
             }
         }
@@ -387,7 +396,7 @@ struct PairingView: View {
         .presentationDetents([.height(380)])
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(phase == .working)
-        .animation(.spring(response: 0.36, dampingFraction: 0.8), value: phase)
+        .motion(Motion.spring, value: phase)
         .task(id: attempt) { await pair() }
     }
 
@@ -401,7 +410,7 @@ struct PairingView: View {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 64))
                 .foregroundStyle(.white, Palette.success)
-                .transition(.scale(scale: 0.6).combined(with: .opacity))
+                .transition(.pop)
         case .failed:
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 52))
