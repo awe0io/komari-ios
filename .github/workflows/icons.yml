@@ -1,0 +1,60 @@
+name: Icons
+
+# 只在 icon-candidates 分支上用：用 Xcode 自带的 Icon Composer 命令行（ictool）
+# 把候选图标渲染成真实的液态玻璃效果，拼成对比图。
+on:
+  push:
+    branches: [icon-candidates]
+    paths:
+      - "docs/icon-candidates/round3/**"
+      - "docs/icon-candidates/tools/render_sheet.py"
+      - ".github/workflows/icons.yml"
+  workflow_dispatch:
+
+jobs:
+  render:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26-intel, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 找到 ictool
+        run: |
+          DEV="$(xcode-select -p)"
+          echo "Xcode: $DEV"
+          ls "$DEV/../Applications" || true
+          ICTOOL="$DEV/../Applications/Icon Composer.app/Contents/Executables/ictool"
+          if [ ! -x "$ICTOOL" ]; then
+            ICTOOL="$(find /Applications -path '*Icon Composer.app/Contents/Executables/ictool' -print -quit 2>/dev/null)"
+          fi
+          echo "ictool: $ICTOOL"
+          "$ICTOOL" --version || true
+          "$ICTOOL" --help 2>&1 | head -60 || true
+          echo "ICTOOL=$ICTOOL" >> "$GITHUB_ENV"
+
+      - name: 渲染
+        run: |
+          mkdir -p out
+          for icon in docs/icon-candidates/round3/*.icon; do
+            name="$(basename "$icon" .icon)"
+            for rendition in Default Dark TintedDark; do
+              "$ICTOOL" "$icon" --export-image --output-file "out/${name}__${rendition}.png" \
+                --platform iOS --rendition "$rendition" --width 1024 --height 1024 --scale 1 \
+                || echo "::warning::${name} ${rendition} 渲染失败"
+            done
+          done
+          ls -la out
+
+      - name: 拼对比图
+        run: |
+          python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
+          python3 docs/icon-candidates/tools/render_sheet.py out out/preview.png
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: icons-${{ matrix.runner }}
+          path: out
