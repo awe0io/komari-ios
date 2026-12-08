@@ -83,6 +83,7 @@ struct SettingsView: View {
             }
             .listStyle(.insetGrouped)
             .navigationTitle("设置")
+            .toolbarTitleDisplayMode(.inlineLarge)
             .navigationDestination(item: $editing) { id in
                 InstanceEditorView(mode: .edit(id), allowsDelete: true)
                     .toolbar(.hidden, for: .tabBar)

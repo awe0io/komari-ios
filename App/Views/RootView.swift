@@ -88,6 +88,7 @@ struct RootView: View {
                     .controlSize(.large)
             }
             .navigationTitle("Komari")
+            .toolbarTitleDisplayMode(.inlineLarge)
         }
     }
 
