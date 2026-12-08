@@ -6,25 +6,40 @@ import KomariKit
 // MARK: - 扫码
 
 /// 全屏的扫码页：相机画面 + 中间的取景框。认出二维码就回调一次。
+///
+/// 左右对称：顶部左边关闭、右边手电筒，标题居中；取景框居中；底部一张玻璃提示卡。
 struct QRScannerView: View {
+    /// 演示模式截图用：模拟器没有相机，用一张暗色渐变代替画面。
+    var demo = false
     var onScan: (String) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var access = CameraAccess.current
     @State private var torchOn = false
 
+    private let hasTorch = CameraAccess.hasTorch
+    private var showsTorch: Bool { demo || (access == .authorized && hasTorch) }
+
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            switch access {
+            switch demo ? CameraAccess.authorized : access {
+            case .authorized where demo:
+                LinearGradient(colors: [Color(white: 0.32), Color(white: 0.12)], startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea()
+                ScannerMask()
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
             case .authorized:
-                CameraPreview(torchOn: torchOn) { value in
+                CameraPreview { value in
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     onScan(value)
                 }
                 .ignoresSafeArea()
-                viewfinder
+                ScannerMask()
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
             case .notDetermined:
                 ProgressView().tint(.white)
             case .denied:
@@ -40,64 +55,68 @@ struct QRScannerView: View {
             case .unavailable:
                 unavailable(title: "没有可用的相机", message: "这台设备不能扫码，可以返回手动填写。", action: nil)
             }
-        }
-        .overlay(alignment: .topLeading) {
-            // 铺满的相机页没法下拉关闭，所以放一个关闭按钮
-            GlassCircleButton(systemImage: "xmark", label: "关闭") { dismiss() }
-                .padding(.leading, 16)
-                .padding(.top, 8)
-        }
-        .overlay(alignment: .bottom) {
-            if access == .authorized, CameraAccess.hasTorch {
-                GlassCircleButton(systemImage: torchOn ? "flashlight.on.fill" : "flashlight.off.fill",
-                                  label: torchOn ? "关闭手电筒" : "打开手电筒", size: 56) {
-                    torchOn.toggle()
+
+            VStack(spacing: 0) {
+                topBar
+                Spacer(minLength: 0)
+                if access == .authorized || demo {
+                    hintCard
                 }
-                .padding(.bottom, 32)
             }
         }
-        .statusBarHidden()
+        .preferredColorScheme(.dark)
         .task {
-            if access == .notDetermined {
+            if !demo, access == .notDetermined {
                 access = await CameraAccess.request()
             }
         }
+        .onDisappear {
+            if torchOn { CameraAccess.setTorch(false) }
+        }
     }
 
-    /// 暗色遮罩 + 中间透明的圆角取景框 + 上方的说明。
-    private var viewfinder: some View {
-        GeometryReader { proxy in
-            let side = min(proxy.size.width - 96, 280)
-            let frame = CGRect(x: (proxy.size.width - side) / 2, y: (proxy.size.height - side) / 2 - 24,
-                               width: side, height: side)
-            ZStack {
-                Path { path in
-                    path.addRect(CGRect(origin: .zero, size: proxy.size))
-                    path.addRoundedRect(in: frame, cornerSize: CGSize(width: 28, height: 28), style: .continuous)
-                }
-                .fill(Color.black.opacity(0.55), style: FillStyle(eoFill: true))
-
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .stroke(Color.white.opacity(0.9), lineWidth: 3)
-                    .frame(width: side, height: side)
-                    .position(x: frame.midX, y: frame.midY)
-
-                VStack(spacing: 6) {
-                    Text("扫描面板后台的二维码")
-                        .font(.system(size: 20, weight: .bold))
-                    Text("在面板后台打开插件“Komari App 扫码绑定”的“绑定 App”页面")
-                        .font(Typo.secondaryBody)
-                        .foregroundStyle(.white.opacity(0.8))
-                        .multilineTextAlignment(.center)
-                }
+    /// 关闭 · 标题 · 手电筒，两边按钮同样大小，标题正中。
+    private var topBar: some View {
+        HStack {
+            ScannerGlassButton(systemImage: "xmark", label: "关闭") { dismiss() }
+            Spacer(minLength: 8)
+            Text("扫码添加")
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(.white)
-                .padding(.horizontal, 32)
-                .frame(width: proxy.size.width)
-                .position(x: proxy.size.width / 2, y: frame.minY - 56)
+            Spacer(minLength: 8)
+            ScannerGlassButton(systemImage: torchOn ? "flashlight.on.fill" : "flashlight.off.fill",
+                               label: torchOn ? "关闭手电筒" : "打开手电筒", isOn: torchOn) {
+                torchOn.toggle()
+                CameraAccess.setTorch(torchOn)
             }
+            .opacity(showsTorch ? 1 : 0)
+            .disabled(!showsTorch)
         }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+    }
+
+    private var hintCard: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "qrcode")
+                .font(.system(size: 26, weight: .medium))
+                .foregroundStyle(.white)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("将二维码放入框内")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text("在面板后台打开插件“Komari App 扫码绑定”的“绑定 App”页面，5 分钟内有效")
+                    .font(Typo.secondaryBody)
+                    .foregroundStyle(.white.opacity(0.75))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
+        .floatingGlass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12)
     }
 
     private func unavailable(title: String, message: String, action: (String, () -> Void)?) -> some View {
@@ -124,23 +143,93 @@ struct QRScannerView: View {
     }
 }
 
-/// 相机页上的圆形玻璃按钮。
-private struct GlassCircleButton: View {
+/// 暗色遮罩，中间挖出取景框，四个角画圆角括号。取景框在整屏正中。
+private struct ScannerMask: View {
+    var body: some View {
+        GeometryReader { proxy in
+            let side = min(proxy.size.width - 120, 300)
+            let frame = CGRect(x: (proxy.size.width - side) / 2, y: (proxy.size.height - side) / 2,
+                               width: side, height: side)
+            ZStack {
+                Path { path in
+                    path.addRect(CGRect(origin: .zero, size: proxy.size))
+                    path.addRoundedRect(in: frame, cornerSize: CGSize(width: 24, height: 24), style: .continuous)
+                }
+                .fill(Color.black.opacity(0.45), style: FillStyle(eoFill: true))
+
+                ViewfinderCorners(radius: 32, length: 44)
+                    .stroke(.white, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                    .frame(width: side + 6, height: side + 6)
+                    .position(x: frame.midX, y: frame.midY)
+            }
+        }
+    }
+}
+
+/// 取景框的四个圆角括号。
+private struct ViewfinderCorners: Shape {
+    var radius: CGFloat
+    var length: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let r = radius, l = length
+        // 左上
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY + l))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
+        path.addArc(center: CGPoint(x: rect.minX + r, y: rect.minY + r), radius: r,
+                    startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
+        path.addLine(to: CGPoint(x: rect.minX + l, y: rect.minY))
+        // 右上
+        path.move(to: CGPoint(x: rect.maxX - l, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - r, y: rect.minY))
+        path.addArc(center: CGPoint(x: rect.maxX - r, y: rect.minY + r), radius: r,
+                    startAngle: .degrees(270), endAngle: .degrees(0), clockwise: false)
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + l))
+        // 右下
+        path.move(to: CGPoint(x: rect.maxX, y: rect.maxY - l))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - r))
+        path.addArc(center: CGPoint(x: rect.maxX - r, y: rect.maxY - r), radius: r,
+                    startAngle: .degrees(0), endAngle: .degrees(90), clockwise: false)
+        path.addLine(to: CGPoint(x: rect.maxX - l, y: rect.maxY))
+        // 左下
+        path.move(to: CGPoint(x: rect.minX + l, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX + r, y: rect.maxY))
+        path.addArc(center: CGPoint(x: rect.minX + r, y: rect.maxY - r), radius: r,
+                    startAngle: .degrees(90), endAngle: .degrees(180), clockwise: false)
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - l))
+        return path
+    }
+}
+
+/// 相机页上的圆形玻璃按钮。iOS 26 用系统的玻璃按钮样式（自带点按反馈），低版本退回一层材质。
+private struct ScannerGlassButton: View {
     var systemImage: String
     var label: String
-    var size: CGFloat = 44
+    var isOn = false
     var action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: size * 0.38, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: size, height: size)
-                .floatingGlass(in: Circle())
-                .environment(\.colorScheme, .dark)
+        let icon = Image(systemName: systemImage)
+            .font(.system(size: 18, weight: .semibold))
+            .foregroundStyle(isOn ? Color.yellow : Color.white)
+            .frame(width: 52, height: 52)
+            .contentShape(Circle())
+        Group {
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                Button(action: action) { icon }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+            } else {
+                Button(action: action) { icon.background(.ultraThinMaterial, in: Circle()) }
+                    .buttonStyle(.plain)
+            }
+            #else
+            Button(action: action) { icon.background(.ultraThinMaterial, in: Circle()) }
+                .buttonStyle(.plain)
+            #endif
         }
-        .buttonStyle(.plain)
         .accessibilityLabel(label)
     }
 }
@@ -164,11 +253,23 @@ enum CameraAccess: Equatable {
     static var hasTorch: Bool {
         AVCaptureDevice.default(for: .video)?.hasTorch ?? false
     }
+
+    /// 直接开关手电筒，不依赖 SwiftUI 刷新相机视图。
+    static func setTorch(_ on: Bool) {
+        guard let device = AVCaptureDevice.default(for: .video), device.hasTorch,
+              (try? device.lockForConfiguration()) != nil
+        else { return }
+        if on {
+            try? device.setTorchModeOn(level: AVCaptureDevice.maxAvailableTorchLevel)
+        } else {
+            device.torchMode = .off
+        }
+        device.unlockForConfiguration()
+    }
 }
 
 /// 相机画面，认出第一个二维码就停。
 private struct CameraPreview: UIViewControllerRepresentable {
-    var torchOn: Bool
     var onScan: (String) -> Void
 
     func makeUIViewController(context: Context) -> ScannerController {
@@ -179,7 +280,6 @@ private struct CameraPreview: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: ScannerController, context: Context) {
         controller.onScan = onScan
-        controller.setTorch(torchOn)
     }
 }
 
@@ -226,15 +326,6 @@ final class ScannerController: UIViewController, AVCaptureMetadataOutputObjectsD
         super.viewWillDisappear(animated)
         let session = self.session
         queue.async { if session.isRunning { session.stopRunning() } }
-    }
-
-    func setTorch(_ on: Bool) {
-        guard let device = AVCaptureDevice.default(for: .video), device.hasTorch,
-              (device.torchMode == .on) != on,
-              (try? device.lockForConfiguration()) != nil
-        else { return }
-        device.torchMode = on ? .on : .off
-        device.unlockForConfiguration()
     }
 
     func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput objects: [AVMetadataObject],

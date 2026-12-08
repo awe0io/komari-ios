@@ -20,6 +20,7 @@ struct RootView: View {
     @State private var reloginInstance: Instance?
     /// 用系统相机扫了绑定二维码，从 komari://pair 链接打开的。
     @State private var openedLink: PairingLink?
+    @State private var demoScanning = false
 
     var body: some View {
         TabView(selection: $tab) {
@@ -70,6 +71,9 @@ struct RootView: View {
         .sheet(item: $openedLink) { link in
             PairingView(link: link)
         }
+        .fullScreenCover(isPresented: $demoScanning) {
+            QRScannerView(demo: true) { _ in }
+        }
         .onOpenURL { url in
             if let link = PairingLink(url.absoluteString) {
                 tab = .home
@@ -118,6 +122,8 @@ struct RootView: View {
              .adminExec, .adminNotify, .adminSessions, .adminLogs:
             tab = .admin
         case .add: addingInstance = true
+        case .scan:
+            demoScanning = true
         case .pair:
             openedLink = PairingLink(url: DemoData.instance.url, code: "demo", name: DemoData.instance.name)
         case .adminAdd:
