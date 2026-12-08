@@ -91,6 +91,7 @@ struct ServerEditorView: View {
                 textRow("分组", text: d.base.group, prompt: "不分组")
                 textRow("标签", text: d.base.tags, prompt: "用分号分隔")
                 Toggle("对游客隐藏", isOn: d.base.hidden)
+                    .tint(Palette.success)
             }
 
             Section("备注") {
@@ -170,6 +171,7 @@ struct ServerEditorView: View {
             }
             if draft.pricing == .paid || draft.expiry == .date {
                 Toggle("自动续费", isOn: d.base.autoRenewal)
+                    .tint(Palette.success)
             }
         }
         .pickerStyle(.menu)
@@ -225,6 +227,7 @@ struct ServerEditorView: View {
                     admin.setNotification(next)
                 }
             ))
+            .tint(Palette.success)
             if config.enable {
                 Picker("宽限期", selection: Binding(
                     get: { config.gracePeriod },

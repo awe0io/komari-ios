@@ -204,6 +204,7 @@ struct PingTaskEditorView: View {
 
             Section {
                 Toggle("新服务器自动加入", isOn: $task.defaultOn)
+                    .tint(Palette.success)
                 ForEach(admin.clients) { client in
                     Button {
                         toggle(client.uuid)
