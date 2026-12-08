@@ -17,8 +17,8 @@ struct ServerListView: View {
             }
 
             if !model.hasLoaded {
-                Section("服务器") {
-                    ForEach(0..<3, id: \.self) { _ in
+                ForEach(0..<3, id: \.self) { _ in
+                    Section {
                         ServerRow(entry: .placeholder)
                             .redacted(reason: .placeholder)
                     }
@@ -53,24 +53,30 @@ struct ServerListView: View {
                 }
                 .listRowBackground(Color.clear)
             } else {
+                // 一台服务器一张卡片；有分组时在每组第一张上面写组名
                 ForEach(groups) { group in
-                    Section {
-                        ForEach(group.entries) { entry in
-                            NavigationLink(value: entry.node.uuid) {
-                                ServerRow(entry: entry)
+                    ForEach(Array(group.entries.enumerated()), id: \.element.id) { index, entry in
+                        Section {
+                            ServerRow(entry: entry)
+                                .background {
+                                    // 整张卡片可点，不要系统行尾的箭头
+                                    NavigationLink(value: entry.node.uuid) { EmptyView() }
+                                        .opacity(0)
+                                }
+                        } header: {
+                            if groups.count > 1, index == 0 {
+                                Text(group.title)
                             }
                         }
-                    } header: {
-                        Text(group.title)
                     }
                 }
             }
         }
         .listStyle(.insetGrouped)
-        .listSectionSpacing(24)
+        .listSectionSpacing(12)
         // 第一个分组（概览卡片）没有标题，系统默认还是留出标题的高度；收紧，和设置页的间距一致
         .contentMargins(.top, 12, for: .scrollContent)
-        .navigationTitle(model.title)
+        .navigationTitle("服务器")
         .toolbarTitleDisplayMode(.inlineLarge)
         .toolbarTitleMenu {
             if app.instances.count > 1 {
@@ -117,19 +123,23 @@ struct OverviewCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Text(model.title)
+                    .font(Typo.caption)
+                    .foregroundStyle(Palette.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                RefreshState(model: model)
+            }
+
             HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("在线")
-                        .font(Typo.caption)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text("\(model.onlineCount)")
+                        .font(Typo.statValue)
+                        .foregroundStyle(Palette.text)
+                    Text("/ \(model.nodes.count) 在线")
+                        .font(Typo.secondaryStrong)
                         .foregroundStyle(Palette.secondary)
-                    HStack(alignment: .firstTextBaseline, spacing: 2) {
-                        Text("\(model.onlineCount)")
-                            .font(Typo.statValue)
-                            .foregroundStyle(Palette.text)
-                        Text("/ \(model.nodes.count)")
-                            .font(Typo.secondaryStrong)
-                            .foregroundStyle(Palette.secondary)
-                    }
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("在线 \(model.onlineCount) 台，共 \(model.nodes.count) 台")
@@ -146,15 +156,11 @@ struct OverviewCard: View {
                 .accessibilityLabel("总上传 \(KomariFormat.speed(model.totalUploadSpeed))，总下载 \(KomariFormat.speed(model.totalDownloadSpeed))")
             }
 
-            HStack(spacing: 8) {
-                Text("总流量 ↑ \(KomariFormat.bytes(model.totalUploaded))  ↓ \(KomariFormat.bytes(model.totalDownloaded))")
-                    .font(Typo.caption.monospacedDigit())
-                    .foregroundStyle(Palette.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Spacer(minLength: 8)
-                RefreshState(model: model)
-            }
+            Text("总流量 ↑ \(KomariFormat.bytes(model.totalUploaded))  ↓ \(KomariFormat.bytes(model.totalDownloaded))")
+                .font(Typo.caption.monospacedDigit())
+                .foregroundStyle(Palette.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
 
             if let issue = model.authIssue {
                 Button(action: onRelogin) {
@@ -232,48 +238,68 @@ private struct RefreshState: View {
     }
 }
 
-// MARK: - 服务器行
+// MARK: - 服务器卡片
 
+/// 一台服务器：名字和运行时间 → CPU / 内存 / 硬盘三栏（大数字 + 进度条 + 用量）→ 网速和负载。
 struct ServerRow: View {
     let entry: DashboardModel.Entry
 
     var body: some View {
         let status = entry.status
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
                 if let region = entry.node.region, !region.isEmpty {
                     Text(region)
-                        .font(.system(size: 17))
+                        .font(.system(size: 20))
                 }
                 Text(entry.node.displayName)
-                    .font(Typo.body)
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(entry.isOnline ? Palette.text : Palette.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                if entry.isOnline, let status {
-                    HStack(spacing: 10) {
-                        SpeedLabel(symbol: "arrow.up", value: KomariFormat.speed(status.netOut ?? 0))
-                        SpeedLabel(symbol: "arrow.down", value: KomariFormat.speed(status.netIn ?? 0))
-                    }
-                    .font(Typo.small)
-                    .foregroundStyle(Palette.secondary)
-                    .lineLimit(1)
-                } else {
+                if entry.isOnline, let uptime = status?.uptime {
+                    Text("运行 \(KomariFormat.shortDuration(uptime))")
+                        .font(Typo.caption)
+                        .foregroundStyle(Palette.secondary)
+                        .lineLimit(1)
+                } else if !entry.isOnline {
                     StatusCapsule(online: false)
                 }
             }
 
             if entry.isOnline, let status {
-                HStack(spacing: 12) {
-                    MiniMeter(title: "CPU", fraction: (status.cpu ?? 0) / 100)
-                    MiniMeter(title: "内存", fraction: status.ramFraction ?? 0)
-                    MiniMeter(title: "硬盘", fraction: status.diskFraction ?? 0)
+                HStack(alignment: .top, spacing: 16) {
+                    Metric(title: "CPU", fraction: (status.cpu ?? 0) / 100,
+                           detail: entry.node.cpuCores.map { "\($0) 核" })
+                    Metric(title: "内存", fraction: status.ramFraction ?? 0,
+                           detail: usage(status.ram, status.ramTotal ?? entry.node.memTotal))
+                    Metric(title: "硬盘", fraction: status.diskFraction ?? 0,
+                           detail: usage(status.disk, status.diskTotal ?? entry.node.diskTotal))
                 }
+
+                HStack(spacing: 12) {
+                    SpeedLabel(symbol: "arrow.up", value: KomariFormat.speed(status.netOut ?? 0))
+                    SpeedLabel(symbol: "arrow.down", value: KomariFormat.speed(status.netIn ?? 0))
+                    Spacer(minLength: 8)
+                    if let load = status.load {
+                        Text("负载 \(KomariFormat.load(load))")
+                    }
+                }
+                .font(Typo.caption.monospacedDigit())
+                .foregroundStyle(Palette.secondary)
+                .lineLimit(1)
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private func usage(_ used: Double?, _ total: Double?) -> String? {
+        guard let used, let total, total > 0 else { return nil }
+        return "\(KomariFormat.bytes(used)) / \(KomariFormat.bytes(total))"
     }
 
     private var accessibilityText: String {
@@ -284,30 +310,37 @@ struct ServerRow: View {
             if let disk = status.diskFraction { parts.append("硬盘 \(KomariFormat.percent(fraction: disk))") }
             parts.append("上传 \(KomariFormat.speed(status.netOut ?? 0))")
             parts.append("下载 \(KomariFormat.speed(status.netIn ?? 0))")
+            if let uptime = status.uptime { parts.append("已运行 \(KomariFormat.duration(uptime))") }
         }
         return parts.joined(separator: "，")
     }
 }
 
-private struct MiniMeter: View {
+/// 卡片里的一栏：标题、大号百分比、进度条、用量。
+private struct Metric: View {
     var title: String
     var fraction: Double
+    var detail: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
-                Text(title)
-                    .foregroundStyle(Palette.secondary)
-                Spacer(minLength: 2)
-                Text(KomariFormat.percent(fraction: fraction))
-                    .foregroundStyle(Palette.text)
-            }
-            .font(Typo.small)
-            .lineLimit(1)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(Typo.caption)
+                .foregroundStyle(Palette.secondary)
+            Text(KomariFormat.percent(fraction: fraction))
+                .font(.system(size: 20, weight: .bold).monospacedDigit())
+                .foregroundStyle(Palette.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             UsageBar(fraction: fraction)
                 .frame(height: 4)
+            Text(detail ?? " ")
+                .font(Typo.small)
+                .foregroundStyle(Palette.tertiary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
