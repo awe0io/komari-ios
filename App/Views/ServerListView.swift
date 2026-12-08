@@ -172,73 +172,43 @@ struct OverviewCard: View {
     var onRelogin: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 8) {
-                        Circle()
-                            .fill(tone)
-                            .frame(width: 8, height: 8)
-                        Text(headline?.text ?? model.title)
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(Palette.text)
-                            .lineLimit(2)
-                            .contentTransition(.opacity)
-                    }
-                    if let detail = headline?.detail {
-                        Text(detail)
-                            .font(Typo.secondaryBody)
-                            .foregroundStyle(Palette.secondary)
-                            .lineLimit(1)
-                            .padding(.leading, 16)
-                            .contentTransition(.opacity)
-                    }
-                }
-                .motion(Motion.standard, value: headline)
-                .accessibilityElement(children: .combine)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(tone)
+                    .frame(width: 8, height: 8)
+                Text(headline?.text ?? model.title)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(1)
+                    .contentTransition(.opacity)
                 Spacer(minLength: 8)
                 RefreshState(model: model)
             }
+            .motion(Motion.standard, value: headline)
 
-            HStack(alignment: .bottom) {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text("\(model.onlineCount)")
-                        .font(Typo.statValue)
-                        .foregroundStyle(Palette.text)
-                        .liveNumber(model.onlineCount)
-                    Text("/ \(model.nodes.count) 在线")
-                        .font(Typo.secondaryStrong)
-                        .foregroundStyle(Palette.secondary)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("在线 \(model.onlineCount) 台，共 \(model.nodes.count) 台")
-
-                Spacer(minLength: 12)
-
-                VStack(alignment: .trailing, spacing: 4) {
-                    SpeedLabel(symbol: "arrow.up", value: KomariFormat.speed(model.totalUploadSpeed))
-                    SpeedLabel(symbol: "arrow.down", value: KomariFormat.speed(model.totalDownloadSpeed))
-                }
-                .font(Typo.secondaryStrong)
-                .foregroundStyle(Palette.text)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("总上传 \(KomariFormat.speed(model.totalUploadSpeed))，总下载 \(KomariFormat.speed(model.totalDownloadSpeed))")
+            // 一行数字：在线数和总网速；有补充说明时放在后面
+            HStack(spacing: 0) {
+                Text("\(model.onlineCount)/\(model.nodes.count) 在线")
+                    .liveNumber(model.onlineCount)
+                Text("  ↑ \(KomariFormat.speed(model.totalUploadSpeed))  ↓ \(KomariFormat.speed(model.totalDownloadSpeed))")
+                    .liveNumber(model.totalUploadSpeed + model.totalDownloadSpeed)
+                Spacer(minLength: 0)
             }
-
-            HStack(spacing: 8) {
-                Text("总流量 ↑ \(KomariFormat.bytes(model.totalUploaded))  ↓ \(KomariFormat.bytes(model.totalDownloaded))")
-                    .liveNumber(model.totalUploaded + model.totalDownloaded)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Spacer(minLength: 8)
-                if headline != nil {
-                    Text(model.title)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-            }
-            .font(Typo.caption.monospacedDigit())
+            .font(Typo.secondaryBody.monospacedDigit())
             .foregroundStyle(Palette.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .padding(.leading, 16)
+            .accessibilityElement(children: .combine)
+
+            if let detail = headline?.detail, headline?.tone != .good {
+                Text(detail)
+                    .font(Typo.secondaryBody)
+                    .foregroundStyle(Palette.secondary)
+                    .lineLimit(1)
+                    .padding(.leading, 16)
+            }
 
             if let issue = model.authIssue {
                 Button(action: onRelogin) {
@@ -258,6 +228,7 @@ struct OverviewCard: View {
                     .background(Palette.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .padding(.top, 6)
             }
         }
         .padding(.vertical, 6)
@@ -279,22 +250,7 @@ struct OverviewCard: View {
     }
 }
 
-private struct SpeedLabel: View {
-    var symbol: String
-    var value: String
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: symbol)
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Palette.secondary)
-            Text(value)
-                .liveNumber(value)
-        }
-    }
-}
-
-/// 右下角的刷新状态：正常时是“实时”，出错时在原地说明。
+/// 右上角的刷新状态：只在出错和第一次加载时出现。
 private struct RefreshState: View {
     let model: DashboardModel
 
@@ -303,26 +259,17 @@ private struct RefreshState: View {
             // 具体原因在列表的空状态里说明，这里只提示正在重试
             HStack(spacing: 4) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                Text(model.nodes.isEmpty ? "正在重试" : "连接中断，正在重试")
+                Text(model.nodes.isEmpty ? "正在重试" : "连接中断")
                     .lineLimit(1)
             }
             .font(Typo.caption)
             .foregroundStyle(Palette.warning)
             .accessibilityElement(children: .combine)
-        } else if model.lastUpdated != nil {
-            HStack(spacing: 5) {
-                Circle()
-                    .fill(Palette.success)
-                    .frame(width: 6, height: 6)
-                Text("实时")
-            }
-            .font(Typo.caption)
-            .foregroundStyle(Palette.secondary)
-            .accessibilityElement(children: .combine)
-        } else {
+        } else if model.lastUpdated == nil {
             ProgressView()
                 .controlSize(.mini)
         }
+        // 正常时什么也不显示，数字在动就说明是实时的
     }
 }
 
@@ -335,58 +282,40 @@ struct ServerRow: View {
 
     var body: some View {
         let status = entry.status
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                ServerIcon(region: entry.node.region, style: style, size: 26)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                ServerIcon(region: entry.node.region, style: style, size: 24)
                 Text(entry.node.displayName)
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(entry.isOnline ? Palette.text : Palette.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                if entry.isOnline, let uptime = status?.uptime {
-                    Text("运行 \(KomariFormat.shortDuration(uptime))")
-                        .font(Typo.caption)
+                if entry.isOnline, let status {
+                    Text("↓ \(KomariFormat.speed(status.netIn ?? 0))")
+                        .font(Typo.caption.monospacedDigit())
                         .foregroundStyle(Palette.secondary)
                         .lineLimit(1)
+                        .liveNumber(status.netIn ?? 0)
                 } else if !entry.isOnline {
-                    StatusCapsule(online: false)
+                    Text("离线")
+                        .font(Typo.caption)
+                        .foregroundStyle(Palette.secondary)
                 }
             }
 
             if entry.isOnline, let status {
-                HStack(alignment: .top, spacing: 16) {
-                    Metric(title: "CPU", fraction: (status.cpu ?? 0) / 100,
-                           detail: entry.node.cpuCores.map { "\($0) 核" })
-                    Metric(title: "内存", fraction: status.ramFraction ?? 0,
-                           detail: usage(status.ram, status.ramTotal ?? entry.node.memTotal))
-                    Metric(title: "硬盘", fraction: status.diskFraction ?? 0,
-                           detail: usage(status.disk, status.diskTotal ?? entry.node.diskTotal))
+                HStack(spacing: 16) {
+                    Metric(title: "CPU", fraction: (status.cpu ?? 0) / 100)
+                    Metric(title: "内存", fraction: status.ramFraction ?? 0)
+                    Metric(title: "硬盘", fraction: status.diskFraction ?? 0)
                 }
-
-                HStack(spacing: 12) {
-                    SpeedLabel(symbol: "arrow.up", value: KomariFormat.speed(status.netOut ?? 0))
-                    SpeedLabel(symbol: "arrow.down", value: KomariFormat.speed(status.netIn ?? 0))
-                    Spacer(minLength: 8)
-                    if let load = status.load {
-                        Text("负载 \(KomariFormat.load(load))")
-                            .liveNumber(load)
-                    }
-                }
-                .font(Typo.caption.monospacedDigit())
-                .foregroundStyle(Palette.secondary)
-                .lineLimit(1)
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 6)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
         .accessibilityAddTraits(.isButton)
-    }
-
-    private func usage(_ used: Double?, _ total: Double?) -> String? {
-        guard let used, let total, total > 0 else { return nil }
-        return "\(KomariFormat.bytes(used)) / \(KomariFormat.bytes(total))"
     }
 
     private var accessibilityText: String {
@@ -395,39 +324,29 @@ struct ServerRow: View {
             parts.append("CPU \(KomariFormat.percent(status.cpu ?? 0))")
             if let ram = status.ramFraction { parts.append("内存 \(KomariFormat.percent(fraction: ram))") }
             if let disk = status.diskFraction { parts.append("硬盘 \(KomariFormat.percent(fraction: disk))") }
-            parts.append("上传 \(KomariFormat.speed(status.netOut ?? 0))")
             parts.append("下载 \(KomariFormat.speed(status.netIn ?? 0))")
-            if let uptime = status.uptime { parts.append("已运行 \(KomariFormat.duration(uptime))") }
         }
         return parts.joined(separator: "，")
     }
 }
 
-/// 卡片里的一栏：标题、大号百分比、进度条、用量。
+/// 卡片里的一栏：名字、整数百分比、细条。用量细节放到详情页，这里只看一眼高不高。
 private struct Metric: View {
     var title: String
     var fraction: Double
-    var detail: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
                 .font(Typo.caption)
                 .foregroundStyle(Palette.secondary)
-            Text(KomariFormat.percent(fraction: fraction))
+            Text("\(Int((min(max(fraction, 0), 1) * 100).rounded()))%")
                 .font(.system(size: 20, weight: .bold).monospacedDigit())
                 .foregroundStyle(Palette.text)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
                 .liveNumber(fraction)
             UsageBar(fraction: fraction)
                 .frame(height: 4)
-            Text(detail ?? " ")
-                .font(Typo.small)
-                .foregroundStyle(Palette.tertiary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .liveNumber(detail)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

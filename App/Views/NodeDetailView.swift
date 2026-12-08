@@ -106,16 +106,20 @@ struct NodeDetailView: View {
     // MARK: - 头部
 
     private func header(node: Node, status: NodeStatus?) -> some View {
-        HStack(spacing: 8) {
-            StatusCapsule(online: status?.isOnline ?? false)
-            Text(headerText(node: node, status: status))
+        let online = status?.isOnline ?? false
+        return HStack(spacing: 6) {
+            Circle()
+                .fill(online ? Palette.success : Palette.secondary)
+                .frame(width: 7, height: 7)
+            Text(([online ? "在线" : "离线"] + [headerText(node: node, status: status)].filter { !$0.isEmpty })
+                .joined(separator: " · "))
                 .font(Typo.secondaryBody)
                 .foregroundStyle(Palette.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
-        .padding(.horizontal, 4)
-        .motion(Motion.standard, value: status?.isOnline)
+        .padding(.horizontal, 20)
+        .motion(Motion.standard, value: online)
     }
 
     private func headerText(node: Node, status: NodeStatus?) -> String {
@@ -131,62 +135,37 @@ struct NodeDetailView: View {
 
     // MARK: - 实时
 
+    /// 两张分组卡片：资源（CPU、内存、硬盘、流量限额，带细条）和网络（上传、下载、负载）。
     @ViewBuilder
     private func realtime(node: Node, status: NodeStatus?) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Grid(horizontalSpacing: 12, verticalSpacing: 12) {
-                GridRow {
-                    MetricTile(
-                        title: "CPU",
-                        value: KomariFormat.percent(status?.cpu ?? 0),
-                        detail: node.cpuCores.map { "\($0) 核" },
-                        fraction: (status?.cpu ?? 0) / 100
-                    )
-                    MetricTile(
-                        title: "内存",
-                        value: KomariFormat.percent(fraction: status?.ramFraction ?? 0),
-                        detail: usageDetail(status?.ram, status?.ramTotal ?? node.memTotal),
-                        fraction: status?.ramFraction ?? 0
-                    )
-                }
-                GridRow {
-                    MetricTile(
-                        title: "硬盘",
-                        value: KomariFormat.percent(fraction: status?.diskFraction ?? 0),
-                        detail: usageDetail(status?.disk, status?.diskTotal ?? node.diskTotal),
-                        fraction: status?.diskFraction ?? 0
-                    )
-                    MetricTile(
-                        title: "负载",
-                        value: KomariFormat.load(status?.load ?? 0),
-                        detail: "5 分钟 \(KomariFormat.load(status?.load5 ?? 0)) · 15 分钟 \(KomariFormat.load(status?.load15 ?? 0))",
-                        fraction: loadFraction(status?.load, cores: node.cpuCores)
-                    )
-                }
-                GridRow {
-                    MetricTile(
-                        title: "上传",
-                        value: KomariFormat.speed(status?.netOut ?? 0),
-                        detail: "累计 \(KomariFormat.bytes(status?.netTotalUp ?? 0))"
-                    )
-                    MetricTile(
-                        title: "下载",
-                        value: KomariFormat.speed(status?.netIn ?? 0),
-                        detail: "累计 \(KomariFormat.bytes(status?.netTotalDown ?? 0))"
-                    )
+        let usage = node.trafficUsage(up: status?.netTotalUp ?? 0, down: status?.netTotalDown ?? 0)
+        VStack(alignment: .leading, spacing: 24) {
+            GroupCard(title: "资源") {
+                ResourceRow(title: "CPU", value: KomariFormat.percent(status?.cpu ?? 0),
+                            detail: node.cpuCores.map { "\($0) 核" }, fraction: (status?.cpu ?? 0) / 100)
+                ResourceRow(title: "内存", value: KomariFormat.percent(fraction: status?.ramFraction ?? 0),
+                            detail: usageDetail(status?.ram, status?.ramTotal ?? node.memTotal),
+                            fraction: status?.ramFraction ?? 0)
+                ResourceRow(title: "硬盘", value: KomariFormat.percent(fraction: status?.diskFraction ?? 0),
+                            detail: usageDetail(status?.disk, status?.diskTotal ?? node.diskTotal),
+                            fraction: status?.diskFraction ?? 0, showsSeparator: usage != nil)
+                if let usage {
+                    ResourceRow(title: "流量", value: KomariFormat.percent(fraction: usage.fraction),
+                                detail: "\(KomariFormat.bytes(usage.used)) / \(KomariFormat.bytes(usage.limit))",
+                                fraction: usage.fraction, showsSeparator: false)
                 }
             }
 
-            if let usage = node.trafficUsage(up: status?.netTotalUp ?? 0, down: status?.netTotalDown ?? 0) {
-                TrafficCard(usage: usage)
+            GroupCard(title: "网络") {
+                ResourceRow(title: "上传", value: KomariFormat.speed(status?.netOut ?? 0),
+                            detail: "累计 \(KomariFormat.bytes(status?.netTotalUp ?? 0))")
+                ResourceRow(title: "下载", value: KomariFormat.speed(status?.netIn ?? 0),
+                            detail: "累计 \(KomariFormat.bytes(status?.netTotalDown ?? 0))")
+                ResourceRow(title: "负载", value: KomariFormat.load(status?.load ?? 0),
+                            detail: "\(KomariFormat.load(status?.load5 ?? 0)) · \(KomariFormat.load(status?.load15 ?? 0))",
+                            showsSeparator: false)
             }
         }
-    }
-
-    /// 负载按核数折算成占用比例：负载等于核数时算满。
-    private func loadFraction(_ load: Double?, cores: Int?) -> Double? {
-        guard let load, let cores, cores > 0 else { return nil }
-        return min(load / Double(cores), 1)
     }
 
     private func usageDetail(_ used: Double?, _ total: Double?) -> String? {
@@ -295,39 +274,52 @@ struct NodeDetailView: View {
 
 // MARK: - 流量限额
 
-private struct TrafficCard: View {
-    var usage: TrafficUsage
+/// 分组卡片里的一行：名字、补充说明、数值，可选一根细条。
+private struct ResourceRow: View {
+    var title: String
+    var value: String
+    var detail: String?
+    var fraction: Double?
+    var showsSeparator = true
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("流量限额")
-                    .font(Typo.caption)
-                    .foregroundStyle(Palette.secondary)
-                Spacer()
-                Text(usage.kindName)
-                    .font(Typo.caption)
-                    .foregroundStyle(Palette.secondary)
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(title)
+                        .font(Typo.body)
+                        .foregroundStyle(Palette.text)
+                    Spacer(minLength: 8)
+                    if let detail {
+                        Text(detail)
+                            .font(Typo.caption.monospacedDigit())
+                            .foregroundStyle(Palette.secondary)
+                            .lineLimit(1)
+                            .liveNumber(detail)
+                    }
+                    Text(value)
+                        .font(.system(size: 17, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(valueColor)
+                        .lineLimit(1)
+                        .liveNumber(value)
+                }
+                if let fraction {
+                    UsageBar(fraction: fraction)
+                        .frame(height: 6)
+                }
             }
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(KomariFormat.bytes(usage.used))
-                    .font(Typo.tileValue)
-                    .foregroundStyle(Palette.text)
-                Text("/ \(KomariFormat.bytes(usage.limit))")
-                    .font(Typo.secondaryStrong)
-                    .foregroundStyle(Palette.secondary)
-                Spacer()
-                Text(KomariFormat.percent(fraction: usage.fraction))
-                    .font(Typo.secondaryStrong)
-                    .foregroundStyle(Palette.usage(usage.fraction))
-            }
-            UsageBar(fraction: usage.fraction)
-                .frame(height: 6)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+            if showsSeparator { RowSeparator() }
         }
-        .padding(16)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("流量限额，\(usage.kindName)")
-        .accessibilityValue("已用 \(KomariFormat.bytes(usage.used))，共 \(KomariFormat.bytes(usage.limit))，\(KomariFormat.percent(fraction: usage.fraction))")
+        .accessibilityLabel(title)
+        .accessibilityValue([value, detail].compactMap { $0 }.joined(separator: "，"))
+    }
+
+    /// 用量偏高时数值跟细条一个颜色，平时是正文色。
+    private var valueColor: Color {
+        guard let fraction, fraction >= 0.7 else { return Palette.text }
+        return Palette.usage(fraction)
     }
 }
