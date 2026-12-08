@@ -160,7 +160,7 @@ struct OverviewCard: View {
                 Button(action: onRelogin) {
                     HStack(spacing: 8) {
                         Image(systemName: "person.crop.circle.badge.exclamationmark")
-                        Text(issue == .twoFactorRequired ? "登录已过期，需要重新输入两步验证码" : "登录失败：\(issue.localizedDescription)")
+                        Text(issueText(issue))
                             .multilineTextAlignment(.leading)
                         Spacer(minLength: 4)
                         Image(systemName: "chevron.right")
@@ -177,6 +177,12 @@ struct OverviewCard: View {
             }
         }
         .padding(.vertical, 6)
+    }
+
+    private func issueText(_ issue: KomariError) -> String {
+        if model.instance.auth == .app { return "扫码绑定已失效，点这里重新扫码" }
+        if issue == .twoFactorRequired { return "登录已过期，需要重新输入两步验证码" }
+        return "登录失败：\(issue.localizedDescription)"
     }
 }
 

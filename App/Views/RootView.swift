@@ -18,6 +18,8 @@ struct RootView: View {
     @State private var addingServer = false
     /// 从列表里的“需要重新登录”提示打开的编辑页。
     @State private var reloginInstance: Instance?
+    /// 用系统相机扫了绑定二维码，从 komari://pair 链接打开的。
+    @State private var openedLink: PairingLink?
 
     var body: some View {
         TabView(selection: $tab) {
@@ -54,7 +56,7 @@ struct RootView: View {
             }
         }
         .sheet(isPresented: $addingServer) {
-            if let admin = app.selected.flatMap({ app.admin(for: $0) }) {
+            if let admin = app.selected.map({ app.admin(for: $0) }) {
                 NavigationStack {
                     AddServerView(admin: admin)
                 }
@@ -63,6 +65,15 @@ struct RootView: View {
         .sheet(item: $reloginInstance) { instance in
             NavigationStack {
                 InstanceEditorView(mode: .edit(instance.id))
+            }
+        }
+        .sheet(item: $openedLink) { link in
+            PairingView(link: link)
+        }
+        .onOpenURL { url in
+            if let link = PairingLink(url.absoluteString) {
+                tab = .home
+                openedLink = link
             }
         }
         .onAppear(perform: openDemoScreen)
@@ -107,6 +118,8 @@ struct RootView: View {
              .adminExec, .adminNotify, .adminSessions, .adminLogs:
             tab = .admin
         case .add: addingInstance = true
+        case .pair:
+            openedLink = PairingLink(url: DemoData.instance.url, code: "demo", name: DemoData.instance.name)
         case .adminAdd:
             tab = .admin
             addingServer = true

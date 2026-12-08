@@ -90,7 +90,7 @@ struct ServerEditorView: View {
                 textRow("地区", text: d.base.region, prompt: "🇭🇰")
                 textRow("分组", text: d.base.group, prompt: "不分组")
                 textRow("标签", text: d.base.tags, prompt: "用分号分隔")
-                Toggle("对游客隐藏", isOn: d.base.hidden)
+                Toggle("不在公开页面显示", isOn: d.base.hidden)
                     .tint(Palette.success)
             }
 

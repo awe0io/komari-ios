@@ -1,0 +1,48 @@
+{
+  "name": {
+    "zh-CN": "Komari App 扫码绑定",
+    "en": "Komari App Pairing"
+  },
+  "short": "komari-app",
+  "description": {
+    "zh-CN": "在后台显示一个二维码，用 Komari iOS App 扫一下就能添加这个面板，不用填地址和密码。每台手机单独绑定，可以随时解绑。",
+    "en": "Show a QR code in the admin panel. Scan it with the Komari iOS app to add this panel without typing anything. Each phone is bound separately and can be revoked at any time."
+  },
+  "author": "awe0io",
+  "version": "1.0.0",
+  "url": "https://github.com/awe0io/komari-ios",
+  "icon": "icon.svg",
+  "entry": "script.js",
+  "komari": ">=1.6.0",
+  "permissions": {
+    "node": true,
+    "allowRoutes": true,
+    "allowSystemRPC": true,
+    "maxHTTPBodyBytes": 16384,
+    "timeout": 15000
+  },
+  "configuration": {
+    "type": "managed",
+    "data": [
+      {
+        "key": "session_days",
+        "name": { "zh-CN": "绑定有效期（天）", "en": "Binding lifetime (days)" },
+        "type": "number",
+        "default": 365,
+        "help": {
+          "zh-CN": "过期后手机要重新扫码。随时可以在绑定页面单独解绑。",
+          "en": "After this the phone needs to scan again. Bindings can be revoked at any time on the pairing page."
+        }
+      }
+    ]
+  },
+  "pages": [
+    {
+      "file": "pages/pair.html",
+      "title": { "zh-CN": "绑定 App", "en": "Pair App" },
+      "icon": "icon.svg",
+      "type": "iframe",
+      "visibility": "admin"
+    }
+  ]
+}

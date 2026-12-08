@@ -1,0 +1,56 @@
+name: Plugin
+
+# “Komari App 扫码绑定”插件：在真的 Komari 上装好，把绑定流程走一遍，再给绑定页面截图。
+on:
+  push:
+    branches: [main]
+    paths: ["plugin/**", "scripts/plugin_e2e.sh", ".github/workflows/plugin.yml"]
+  pull_request:
+    paths: ["plugin/**", "scripts/plugin_e2e.sh", ".github/workflows/plugin.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: plugin-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: 插件端到端测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      KOMARI_VERSION: "1.6.2"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 打包插件
+        run: |
+          mkdir -p build
+          (cd plugin/komari-app && zip -qr ../../build/komari-app-plugin.zip .)
+          unzip -l build/komari-app-plugin.zip
+
+      - name: 准备 Komari 和浏览器
+        run: |
+          curl -fsSL -o build/komari "https://github.com/komari-monitor/komari/releases/download/${KOMARI_VERSION}/komari-linux-amd64"
+          chmod +x build/komari
+          npm install --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+
+      - name: 绑定流程
+        run: scripts/plugin_e2e.sh build/komari build/komari-app-plugin.zip build/plugin-shots
+
+      - name: 上传插件
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: komari-app-plugin
+          path: build/komari-app-plugin.zip
+          if-no-files-found: ignore
+
+      - name: 上传截图
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plugin-screenshots
+          path: build/plugin-shots
+          if-no-files-found: ignore
