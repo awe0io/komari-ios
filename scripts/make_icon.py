@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""生成 App 图标：灯塔。纯白底、黑色的塔、顶上一盏蓝灯；另有深色和着色两种外观。
+"""生成 App 图标：灯塔。纯白底、黑色的塔、顶上一盏蓝灯；另有深色外观（着色外观由系统从浅色图生成）。
 
 只用 Python 标准库：python3 scripts/make_icon.py
-输出到 App/Assets.xcassets/AppIcon.appiconset/ 的 icon-1024.png、icon-1024-dark.png、icon-1024-tinted.png。
+输出到 App/Assets.xcassets/AppIcon.appiconset/ 的 icon-1024.png、icon-1024-dark.png。
 """
 import os
 import struct
@@ -18,18 +18,16 @@ OUT = os.path.join(HERE, "..", "App", "Assets.xcassets", "AppIcon.appiconset")
 BLUE, BLUE_LIGHT = "#007AFF", "#6CB4FF"
 
 
-def lighthouse(tinted=False):
+def lighthouse():
     cx = 512
     tower = polygon([(cx - 92, 430), (cx + 92, 430), (cx + 132, 820), (cx - 132, 820)])
     base = rrect(cx - 190, 812, 380, 52, 20)
     gallery = rrect(cx - 128, 404, 256, 34, 14)
     roof = polygon([(cx - 92, 262), (cx, 196), (cx + 92, 262)]) + rrect(cx - 92, 256, 184, 22, 6)
-    lamp_top, lamp_bottom, glow_color = (("#FFFFFF", "#FFFFFF", "#FFFFFF") if tinted else (BLUE_LIGHT, BLUE, BLUE))
-    lamp = Shape(rrect(cx - 70, 286, 140, 112, 18), linear(0, 286, 0, 398, (0, lamp_top, 1), (1, lamp_bottom, 1)))
-    glow = Shape(circle(cx, 342, 250), radial(cx, 342, 250, (0, glow_color, 0.40), (1, glow_color, 0)))
+    lamp = Shape(rrect(cx - 70, 286, 140, 112, 18), linear(0, 286, 0, 398, (0, BLUE_LIGHT, 1), (1, BLUE, 1)))
+    glow = Shape(circle(cx, 342, 250), radial(cx, 342, 250, (0, BLUE, 0.40), (1, BLUE, 0)))
     ink = linear(330, 200, 700, 860, (0, "#2B2E35", 1), (1, "#0B0C0F", 1))
-    paper = (linear(330, 200, 700, 860, (0, "#9A9CA2", 1), (1, "#7C7E84", 1)) if tinted
-             else linear(330, 200, 700, 860, (0, "#FFFFFF", 1), (1, "#D9DCE3", 1)))
+    paper = linear(330, 200, 700, 860, (0, "#FFFFFF", 1), (1, "#D9DCE3", 1))
     return Icon("lighthouse", ("#FFFFFF", "#FFFFFF"), dark_background=("#16171B", "#0A0A0C"), groups=[
         Group([Layer("lamp", [glow, lamp])]),
         Group([Layer("tower", Shape(tower + base + gallery + roof, ink), dark_color=paper)]),
@@ -62,14 +60,12 @@ def render(icon, size, dark, ss=3):
     return img
 
 
-def write_rgb(path, img, gray=False):
+def write_rgb(path, img):
     raw = bytearray()
     for row in img:
         raw.append(0)
-        for r, g, b in row:
-            if gray:
-                r = g = b = 0.2126 * r + 0.7152 * g + 0.0722 * b
-            raw += bytes(max(0, min(255, round(c * 255))) for c in (r, g, b))
+        for px in row:
+            raw += bytes(max(0, min(255, round(c * 255))) for c in px)
 
     def chunk(tag, data):
         return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
@@ -87,9 +83,6 @@ def main():
     write_rgb(os.path.join(OUT, "icon-1024.png"), light)
     dark = render(icon, 1024, dark=True)
     write_rgb(os.path.join(OUT, "icon-1024-dark.png"), dark)
-    # 着色外观：系统按亮度上色，给一张灰度图；灯要最亮，塔身压暗一些
-    tinted = render(lighthouse(tinted=True), 1024, dark=True)
-    write_rgb(os.path.join(OUT, "icon-1024-tinted.png"), tinted, gray=True)
     with open(os.path.join(HERE, "icon", "lighthouse.svg"), "w") as fh:
         fh.write(icon_svg(icon))
     with open(os.path.join(HERE, "icon", "lighthouse-dark.svg"), "w") as fh:

@@ -53,7 +53,7 @@ App/                    SwiftUI 界面
   Views/                各个页面
 Packages/KomariKit/     面板接口、数据模型、格式化（带单元测试，不依赖界面）
 project.yml             XcodeGen 工程描述
-scripts/                截图脚本、图标生成脚本（make_icon.py 生成浅色、深色、着色三种图标）
+scripts/                截图脚本、图标生成脚本（make_icon.py 生成浅色和深色两种图标）
 ```
 
 界面规范见 [DESIGN.md](DESIGN.md)。
