@@ -1,9 +1,9 @@
 import SwiftUI
 import KomariKit
 
-/// 顶层：底栏两个标签，首页（当前面板的服务器列表）和设置。前台时轮询实时数据。
+/// 顶层：底栏三个标签，首页（当前面板的服务器列表）、后台（管理当前面板）和设置。前台时轮询实时数据。
 struct RootView: View {
-    enum TabKey: Hashable { case home, settings }
+    enum TabKey: Hashable { case home, admin, settings }
 
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
@@ -11,7 +11,8 @@ struct RootView: View {
 
     /// 演示模式要截详情页时，一启动就停在详情页，不走推入动画（动画期间的滚动会被吞掉）。
     @State private var path: [String] = LaunchOptions.current.opensDetail ? [DemoData.nodes[1].uuid] : []
-    @State private var tab: TabKey = LaunchOptions.current.opensSettings ? .settings : .home
+    @State private var tab: TabKey = LaunchOptions.current.opensAdmin ? .admin
+        : LaunchOptions.current.opensSettings ? .settings : .home
     @State private var addingInstance = false
     /// 只有演示截图会从这里直接打开“添加服务器”。
     @State private var addingServer = false
@@ -31,6 +32,10 @@ struct RootView: View {
             }
             .tabItem { Label("首页", systemImage: "house") }
             .tag(TabKey.home)
+
+            AdminView()
+                .tabItem { Label("后台", systemImage: "wrench.and.screwdriver") }
+                .tag(TabKey.admin)
 
             SettingsView()
                 .tabItem { Label("设置", systemImage: "gearshape") }
@@ -96,10 +101,15 @@ struct RootView: View {
     private func openDemoScreen() {
         guard app.isDemo else { return }
         switch LaunchOptions.current.screen {
-        case .settings, .adminServers, .adminServer, .adminServerBottom, .adminPing, .adminPingTask:
+        case .settings:
             tab = .settings
+        case .admin, .adminServers, .adminServer, .adminServerBottom, .adminPing, .adminPingTask,
+             .adminExec, .adminNotify, .adminSessions, .adminLogs:
+            tab = .admin
         case .add: addingInstance = true
-        case .adminAdd: addingServer = true
+        case .adminAdd:
+            tab = .admin
+            addingServer = true
         case .list, .empty, .detail, .detailCharts, .detailPing, .detailBottom: break
         }
     }

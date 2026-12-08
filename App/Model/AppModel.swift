@@ -142,7 +142,7 @@ final class AppModel {
 /// 启动参数。`-demo` 用内置的示例数据，CI 截图用；`-demo-screen <名字>` 直接打开某个页面。
 struct LaunchOptions {
     enum Screen: String {
-        case list, detail, settings, add, empty
+        case list, detail, settings, add, empty, admin
         case detailCharts = "detail-charts"
         case detailBottom = "detail-bottom"
         case detailPing = "detail-ping"
@@ -152,6 +152,10 @@ struct LaunchOptions {
         case adminAdd = "admin-add"
         case adminPing = "admin-ping"
         case adminPingTask = "admin-ping-task"
+        case adminExec = "admin-exec"
+        case adminNotify = "admin-notify"
+        case adminSessions = "admin-sessions"
+        case adminLogs = "admin-logs"
     }
 
     var isDemo: Bool
@@ -172,9 +176,15 @@ struct LaunchOptions {
         isDemo && [.detail, .detailCharts, .detailPing, .detailBottom].contains(screen)
     }
 
-    /// 演示模式下一启动就停在“设置”标签（设置页和管理后台的截图）。
+    /// 演示模式下一启动就停在“后台”标签（后台各页的截图）。
+    var opensAdmin: Bool {
+        isDemo && [.admin, .adminServers, .adminServer, .adminServerBottom, .adminPing, .adminPingTask,
+                    .adminExec, .adminNotify, .adminSessions, .adminLogs].contains(screen)
+    }
+
+    /// 演示模式下一启动就停在“设置”标签。
     var opensSettings: Bool {
-        isDemo && [.settings, .adminServers, .adminServer, .adminServerBottom, .adminPing, .adminPingTask].contains(screen)
+        isDemo && screen == .settings
     }
 
     /// 这些页面准备好以后自己写就绪标记（要等滚动或模拟操作完成），其他页面由根视图统一写。

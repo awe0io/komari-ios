@@ -12,7 +12,7 @@ struct PingTasksView: View {
             if !admin.pingTasks.isEmpty {
                 Section {
                     ForEach(admin.pingTasks) { task in
-                        NavigationLink(value: SettingsRoute.pingTask(task.id)) {
+                        NavigationLink(value: AdminRoute.pingTask(task.id)) {
                             PingTaskRow(task: task)
                         }
                     }
