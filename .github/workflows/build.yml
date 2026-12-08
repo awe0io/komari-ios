@@ -77,6 +77,8 @@ jobs:
         run: scripts/screenshots.sh boot
 
       - name: 打包未签名的 IPA
+        # 打包要十几分钟，PR 上用不着，只在 main 和手动运行时打
+        if: github.event_name != 'pull_request'
         run: |
           set -o pipefail
           xcodebuild -project Komari.xcodeproj -scheme Komari -configuration Release \
@@ -90,6 +92,7 @@ jobs:
           (cd build/ipa && zip -qry ../Komari-unsigned.ipa Payload)
 
       - name: 上传 IPA
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: Komari-unsigned-ipa
