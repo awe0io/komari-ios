@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 import KomariKit
 
 /// App 级别的状态：面板列表、当前面板、每个面板的实时数据。
@@ -84,6 +85,49 @@ final class AppModel {
         save()
     }
 
+    /// 扫码绑定：向面板领取这台手机专属的会话，保存面板并切换过去。
+    /// 同一个面板已经添加过时，改成扫码绑定并换上新会话，不重复添加。
+    func pair(with link: PairingLink) async throws -> Instance {
+        if isDemo {
+            try await Task.sleep(for: .seconds(0.8))
+            return instances.first ?? DemoData.instance
+        }
+        let claim = try await KomariClient.claimPairing(link, device: Self.deviceName)
+        let site = (claim.sitename ?? link.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        // 没改过站点名的面板都叫 Komari，用地址区分更清楚
+        let name = site.isEmpty || site == "Komari" ? KomariAddress.display(link.url) : site
+
+        if var existing = instances.first(where: { Self.samePanel($0.url, link.url) }) {
+            existing.url = link.url
+            existing.auth = .app
+            existing.setSecret(claim.sessionToken, .session)
+            existing.setSecret(nil, .password)
+            update(existing)
+            dashboard(for: existing).credentialsChanged()
+            select(existing.id)
+            return existing
+        }
+        let instance = Instance(name: name, url: link.url, auth: .app)
+        instance.setSecret(claim.sessionToken, .session)
+        add(instance)
+        return instance
+    }
+
+    private static func samePanel(_ a: URL, _ b: URL) -> Bool {
+        a.host?.lowercased() == b.host?.lowercased() && a.port == b.port && a.path == b.path
+    }
+
+    /// 在面板“已绑定的手机”里显示的名字。
+    private static var deviceName: String {
+        let device = UIDevice.current
+        let name = device.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        // iOS 16 以后大多数 App 拿到的名字只是“iPhone”，补上系统版本好区分
+        if name.isEmpty || name == device.model {
+            return "\(device.model) · \(device.systemName) \(device.systemVersion)"
+        }
+        return name
+    }
+
     /// 直接删除，4 秒内可以撤销；过了时间才清掉钥匙串里的密钥。
     func remove(_ id: UUID) {
         guard let index = instances.firstIndex(where: { $0.id == id }) else { return }
@@ -142,7 +186,7 @@ final class AppModel {
 /// 启动参数。`-demo` 用内置的示例数据，CI 截图用；`-demo-screen <名字>` 直接打开某个页面。
 struct LaunchOptions {
     enum Screen: String {
-        case list, detail, settings, add, empty, admin
+        case list, detail, settings, add, empty, admin, pair
         case detailCharts = "detail-charts"
         case detailBottom = "detail-bottom"
         case detailPing = "detail-ping"
@@ -189,7 +233,7 @@ struct LaunchOptions {
 
     /// 这些页面准备好以后自己写就绪标记（要等滚动或模拟操作完成），其他页面由根视图统一写。
     var signalsReadyItself: Bool {
-        opensDetail || (isDemo && [.adminAdd, .adminServerBottom].contains(screen))
+        opensDetail || (isDemo && [.adminAdd, .adminServerBottom, .pair].contains(screen))
     }
 
     /// 演示页面准备好了（该滚动的也滚完了），写个标记文件，截图脚本看到它再截图。

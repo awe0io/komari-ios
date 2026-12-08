@@ -54,8 +54,10 @@
 | 后台 · 通知 | 发送通知开关、通知方式（系统菜单）→ 提醒：登录提醒、到期提醒（开了才出现“提前几天”）、流量提醒比例 → “发送测试通知”。改了就存。渠道的地址和密钥只在网页后台配置。 |
 | 后台 · 登录设备 | 设备列表：图标 + “iPhone · Safari”这样的名字 + IP、最近活动、登录方式；当前这台带“这台设备”胶囊。左滑“下线”，4 秒内可撤销。 |
 | 后台 · 日志 | 新的在前，滚到底自动加载下一页；可搜索内容或 IP。每条两行，点一下展开全文；提醒、错误用文字颜色标出。 |
-| 添加面板 | 表单 + 一个“连接”主按钮，验证通过才保存。 |
-| 编辑面板 | 表单，离开时自动保存；一行“测试连接”。 |
+| 添加面板 | 最上面一行“扫码添加”（蓝色图标块 + 两行字），下面是“手动填写”表单 + 一个“连接”主按钮，验证通过才保存。 |
+| 扫码 | 全屏相机，暗色遮罩中间一个透明的圆角取景框，上方一句说明；左上角关闭、底部手电筒，都是圆形玻璃按钮（全屏相机没法下拉关闭，这里的关闭按钮是例外）。认出二维码就震一下并关闭。 |
+| 绑定结果 | 半屏 Sheet：转圈“正在添加…”→ 绿色对勾“已添加‘面板名’”+“完成”主按钮；失败时是提醒图标、原因和“重试”。系统相机扫码打开 App 时也是这个 Sheet。 |
+| 编辑面板 | 表单，离开时自动保存；一行“测试连接”。扫码绑定的面板最上面多一行“重新扫码绑定”，登录方式菜单里的“扫码绑定”只在当前就是它时出现。 |
 
 ## 交互
 
@@ -69,4 +71,4 @@
 
 ## 演示模式
 
-启动参数 `-demo` 使用内置示例数据，`-demo-screen list|detail|detail-charts|detail-ping|detail-bottom|settings|add|empty|admin|admin-exec|admin-notify|admin-sessions|admin-logs|admin-servers|admin-server|admin-server-bottom|admin-add|admin-ping|admin-ping-task` 直接打开某个页面（详情页的几个会自动滚到图表、延迟或底部，admin-server-bottom 滚到编辑页底部，admin-add 会模拟添加一台停在安装命令）。页面准备好后应用会在自己的 tmp 目录写 `demo-ready` 标记，截图脚本等到它再截，不靠固定等待时间。CI 用它截图，评审界面时以截图为准。截图不对劲时，手动运行工作流并勾选“诊断”，会多出分时截图、主线程调用栈和日志（截图产物的 `diag/` 目录）。
+启动参数 `-demo` 使用内置示例数据，`-demo-screen list|detail|detail-charts|detail-ping|detail-bottom|settings|add|empty|pair|admin|admin-exec|admin-notify|admin-sessions|admin-logs|admin-servers|admin-server|admin-server-bottom|admin-add|admin-ping|admin-ping-task` 直接打开某个页面（详情页的几个会自动滚到图表、延迟或底部，admin-server-bottom 滚到编辑页底部，admin-add 会模拟添加一台停在安装命令）。页面准备好后应用会在自己的 tmp 目录写 `demo-ready` 标记，截图脚本等到它再截，不靠固定等待时间。CI 用它截图，评审界面时以截图为准。截图不对劲时，手动运行工作流并勾选“诊断”，会多出分时截图、主线程调用栈和日志（截图产物的 `diag/` 目录）。

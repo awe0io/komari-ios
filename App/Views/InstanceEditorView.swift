@@ -30,6 +30,8 @@ struct InstanceEditorView: View {
     @State private var testResult: TestResult?
     @State private var didLoad = false
     @State private var didDelete = false
+    @State private var scanning = false
+    @State private var pairing: PairingLink?
     @FocusState private var focus: Field?
 
     private enum Field: Hashable {
@@ -45,6 +47,10 @@ struct InstanceEditorView: View {
 
     var body: some View {
         Form {
+            if isAdding || auth == .app {
+                scanSection
+            }
+
             Section {
                 LabeledContent("地址") {
                     TextField("status.example.com", text: $address)
@@ -63,20 +69,22 @@ struct InstanceEditorView: View {
                         .focused($focus, equals: .name)
                         .submitLabel(.done)
                 }
+            } header: {
+                if isAdding { Text("手动填写") }
             } footer: {
                 Text("填打开面板网页时用的地址。没写 http:// 或 https:// 时会先试 https。")
             }
 
             Section {
                 Picker("登录方式", selection: $auth) {
-                    ForEach(AuthMode.allCases) { mode in
+                    ForEach(authOptions) { mode in
                         Text(mode.title).tag(mode)
                     }
                 }
                 .pickerStyle(.menu)
 
                 switch auth {
-                case .guest:
+                case .guest, .app:
                     EmptyView()
                 case .apiKey:
                     LabeledContent("API Key") {
@@ -178,6 +186,70 @@ struct InstanceEditorView: View {
         .onAppear(perform: loadExisting)
         .onDisappear(perform: saveEdits)
         .onChange(of: auth) { testResult = nil }
+        .fullScreenCover(isPresented: $scanning) {
+            QRScannerView { value in
+                scanning = false
+                if let link = PairingLink(value) {
+                    pairing = link
+                } else {
+                    toast = "这不是 Komari 的绑定二维码。请扫面板后台“绑定 App”页面上的二维码。"
+                }
+            }
+        }
+        .sheet(item: $pairing) { link in
+            PairingView(link: link) {
+                if isAdding { dismiss() } else { reloadAfterPairing() }
+            }
+        }
+    }
+
+    /// 最上面的“扫码添加”：装了插件的面板扫一下就好，不用填任何东西。
+    private var scanSection: some View {
+        Section {
+            Button {
+                focus = nil
+                scanning = true
+            } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: "qrcode.viewfinder")
+                        .font(.system(size: 22, weight: .medium))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(Palette.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(isAdding ? "扫码添加" : "重新扫码绑定")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(Palette.text)
+                        Text(isAdding ? "不用填地址和密码" : "绑定失效或换了地址时用")
+                            .font(Typo.caption)
+                            .foregroundStyle(Palette.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Palette.tertiary)
+                }
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        } footer: {
+            if isAdding {
+                Text("先在面板后台装好插件“Komari App 扫码绑定”，打开它的“绑定 App”页面，扫上面的二维码。用 iPhone 相机直接扫也可以。")
+            }
+        }
+    }
+
+    /// 登录方式菜单：扫码绑定只能通过扫码得到，不能手动选。
+    private var authOptions: [AuthMode] {
+        AuthMode.allCases.filter { $0 != .app || auth == .app }
+    }
+
+    private func reloadAfterPairing() {
+        guard case .edit(let id) = mode, let instance = app.instance(id) else { return }
+        address = instance.url.absoluteString
+        auth = instance.auth
+        testResult = nil
     }
 
     @ViewBuilder
@@ -206,7 +278,7 @@ struct InstanceEditorView: View {
     private var canConnect: Bool {
         guard !address.trimmed.isEmpty else { return false }
         switch auth {
-        case .guest: return true
+        case .guest, .app: return true
         case .apiKey: return !apiKey.trimmed.isEmpty
         case .password: return !username.trimmed.isEmpty && !password.isEmpty
         }
@@ -335,6 +407,12 @@ struct InstanceEditorView: View {
         switch auth {
         case .guest:
             credential = .none
+        case .app:
+            // 扫码绑定的会话已经在钥匙串里，只验证地址和会话还有效
+            guard case .edit(let id) = mode, let token = app.instance(id)?.secret(.session) else {
+                throw KomariError.unauthorized("请重新扫码绑定")
+            }
+            credential = .session(token)
         case .apiKey:
             let key = apiKey.trimmed
             credential = .apiKey(key)
@@ -355,6 +433,9 @@ struct InstanceEditorView: View {
         let me = try await client.me()
         if auth == .apiKey, !me.isLoggedIn {
             throw KomariError.unauthorized("API Key 不对")
+        }
+        if auth == .app, !me.isLoggedIn {
+            throw KomariError.unauthorized("绑定已失效，请重新扫码")
         }
         _ = try await client.nodes()
         let settings = try? await client.publicSettings()

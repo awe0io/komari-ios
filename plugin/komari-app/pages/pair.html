@@ -49,7 +49,7 @@
   .qr-card { padding: 24px; display: flex; flex-direction: column; align-items: center; text-align: center; }
   .qr-frame {
     position: relative; width: 260px; height: 260px; border-radius: 22px; background: #FFFFFF;
-    padding: 14px; box-shadow: inset 0 0 0 1px #E5E5EA;
+    padding: 18px; box-shadow: inset 0 0 0 1px #E5E5EA;
   }
   .qr-frame svg { width: 100%; height: 100%; display: block; transition: opacity .22s ease, filter .22s ease; }
   .qr-frame.dim svg { opacity: .12; filter: blur(2px); }
@@ -93,8 +93,8 @@
   .side { display: flex; flex-direction: column; gap: 16px; }
   .section-title { font-size: 13px; color: var(--secondary); margin: 0 20px 7px; }
   .rows { overflow: hidden; }
-  .row { display: flex; align-items: center; gap: 12px; min-height: 53px; padding: 10px 16px 10px 20px; }
-  .row + .row { box-shadow: inset 20px 1px 0 -19px var(--separator), inset 0 1px 0 0 transparent; border-top: 1px solid var(--separator); margin-left: 20px; padding-left: 0; }
+  .row { position: relative; display: flex; align-items: center; gap: 12px; min-height: 53px; padding: 10px 16px 10px 20px; }
+  .row + .row::before { content: ""; position: absolute; top: 0; left: 64px; right: 0; height: 1px; background: var(--separator); }
   .row .grow { flex: 1; min-width: 0; }
   .row .name { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .row .meta { font-size: 13px; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -138,7 +138,7 @@
       <div class="status" id="status"></div>
       <ol class="steps">
         <li><span class="num">1</span><span>在 iPhone 上打开 <b>Komari App</b>，点“添加面板”里的 <b>扫码添加</b>；也可以直接用系统相机扫。</span></li>
-        <li><span class="num">2</span><span>扫码后自动添加并登录，这台手机会出现在右边的列表里。</span></li>
+        <li><span class="num">2</span><span>扫码后自动添加并登录，这台手机会出现在“已绑定的手机”里。</span></li>
         <li><span class="num">3</span><span>二维码 5 分钟内有效，只能用一次。</span></li>
       </ol>
     </div>
@@ -339,7 +339,7 @@
         var meta = [d.last_seen ? "最近 " + relative(d.last_seen) : "", d.ip, d.expires_at ? "到期 " + day(d.expires_at) : ""]
           .filter(Boolean).join(" · ");
         return '<div class="row">' +
-          '<div class="icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg></div>' +
+          '<div class="icon">' + deviceIcon(d.name) + '</div>' +
           '<div class="grow"><div class="name">' + escapeHTML(d.name) + '</div><div class="meta">' + escapeHTML(meta) + "</div></div>" +
           '<button class="btn-danger" data-id="' + escapeHTML(d.id) + '">解绑</button></div>';
       }).join("");
@@ -349,6 +349,13 @@
     }).catch(function (error) {
       $("devices").innerHTML = '<div class="empty error">' + escapeHTML(error.message) + "</div>";
     });
+  }
+
+  function deviceIcon(name) {
+    var tablet = /ipad/i.test(name || "");
+    return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' +
+      (tablet ? '<rect x="4" y="2" width="16" height="20" rx="3"/><path d="M11 18h2"/>' : '<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/>') +
+      "</svg>";
   }
 
   /** 点两下才解绑：第一下变成红色的“确认解绑”，3 秒内再点一次生效。 */

@@ -6,6 +6,8 @@ enum AuthMode: String, Codable, CaseIterable, Identifiable {
     case guest
     case apiKey
     case password
+    /// 扫面板后台“绑定 App”页面的二维码，领到一个这台手机专属的会话
+    case app
 
     var id: String { rawValue }
 
@@ -14,6 +16,7 @@ enum AuthMode: String, Codable, CaseIterable, Identifiable {
         case .guest: return "游客"
         case .apiKey: return "API Key"
         case .password: return "账号密码"
+        case .app: return "扫码绑定"
         }
     }
 
@@ -22,6 +25,7 @@ enum AuthMode: String, Codable, CaseIterable, Identifiable {
         case .guest: return "游客只能看到公开的服务器。"
         case .apiKey: return "API Key 在面板后台的设置里生成，能看到隐藏的服务器。"
         case .password: return "用面板后台的账号登录，能看到隐藏的服务器。密码只存在本机钥匙串里。"
+        case .app: return "用面板后台“绑定 App”页面的二维码添加，不保存密码。在那个页面解绑后，这里要重新扫码。"
         }
     }
 }
@@ -65,7 +69,7 @@ extension Instance {
             return .none
         case .apiKey:
             return secret(.apiKey).map(Credential.apiKey) ?? .none
-        case .password:
+        case .password, .app:
             return secret(.session).map(Credential.session) ?? .none
         }
     }

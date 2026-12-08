@@ -97,6 +97,8 @@ final class DashboardModel {
             if full || nodes.isEmpty {
                 if instance.auth == .password {
                     await ensureSession(for: instance)
+                } else if instance.auth == .app {
+                    await checkPairing(for: instance)
                 }
                 let client = KomariClient(baseURL: instance.url, credential: instance.credential)
                 async let nodesTask = client.nodes()
@@ -128,9 +130,24 @@ final class DashboardModel {
             return
         } catch {
             guard generation == self.generation else { return }
-            self.error = (error as? KomariError) ?? .transport(error.localizedDescription)
+            let failure = (error as? KomariError) ?? .transport(error.localizedDescription)
+            self.error = failure
+            // 扫码绑定的会话被解绑或过期了，只能重新扫码
+            if instance.auth == .app, failure.isAuthProblem {
+                authIssue = .unauthorized("绑定已失效，请在面板后台重新扫码")
+            }
             hasLoaded = true
         }
+    }
+
+    /// 扫码绑定：会话被解绑或过期就只能重新扫码。公开接口照样能用，所以单独问一下还算不算登录。
+    private func checkPairing(for instance: Instance) async {
+        guard let token = instance.secret(.session) else {
+            authIssue = .unauthorized("还没有扫码绑定")
+            return
+        }
+        guard let me = try? await KomariClient(baseURL: instance.url, credential: .session(token)).me() else { return }
+        authIssue = me.isLoggedIn ? nil : .unauthorized("绑定已失效")
     }
 
     /// 账号密码方式：会话失效时用保存的密码自动重新登录。需要两步验证码时只能等用户来填。
