@@ -52,7 +52,7 @@ struct AdminServersView: View {
                     }
                     .onDelete { offsets in
                         let ids = offsets.map { admin.clients[$0].uuid }
-                        withAnimation(.easeInOut(duration: 0.22)) {
+                        withMotion(Motion.standard) {
                             for id in ids { admin.removeClient(id) }
                         }
                     }
@@ -77,7 +77,7 @@ struct AdminServersView: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if admin.clients.count > 1 {
                     Button(isSorting ? "完成" : "排序") {
-                        withAnimation(.easeInOut(duration: 0.22)) {
+                        withMotion(Motion.standard) {
                             editMode = isSorting ? .inactive : .active
                         }
                     }
@@ -101,11 +101,11 @@ struct AdminServersView: View {
         .safeAreaInset(edge: .bottom) {
             if let pending = admin.pendingClientRemoval {
                 UndoBar(text: "已删除“\(pending.displayName)”") {
-                    withAnimation(.easeInOut(duration: 0.22)) { admin.undoClientRemoval() }
+                    withMotion(Motion.standard) { admin.undoClientRemoval() }
                 }
             }
         }
-        .animation(.easeInOut(duration: 0.22), value: admin.pendingClientRemoval?.uuid)
+        .motion(Motion.standard, value: admin.pendingClientRemoval?.uuid)
         .adminToast(admin)
     }
 
@@ -224,7 +224,7 @@ extension View {
                 ErrorToast(message: message) { admin.toast = nil }
             }
         }
-        .animation(.spring(response: 0.36, dampingFraction: 0.86), value: admin.toast)
+        .motion(Motion.spring, value: admin.toast)
     }
 }
 
@@ -328,8 +328,8 @@ struct AddServerView: View {
                 ErrorToast(message: toast) { self.toast = nil }
             }
         }
-        .animation(.spring(response: 0.36, dampingFraction: 0.86), value: toast)
-        .animation(.easeInOut(duration: 0.22), value: added)
+        .motion(Motion.spring, value: toast)
+        .motion(Motion.standard, value: added)
         .task {
             await admin.prepareInstallCommand()
             if admin.isDemo, LaunchOptions.current.screen == .adminAdd {
@@ -390,6 +390,7 @@ struct CopyRow: View {
             .contentShape(Rectangle())
         }
         .disabled(isWorking)
-        .animation(.easeInOut(duration: 0.15), value: copied)
+        .motion(Motion.quick, value: copied)
+        .sensoryFeedback(.success, trigger: copied) { _, new in new }
     }
 }

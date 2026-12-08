@@ -18,7 +18,7 @@ struct PingTasksView: View {
                     }
                     .onDelete { offsets in
                         let ids = offsets.map { admin.pingTasks[$0].id }
-                        withAnimation(.easeInOut(duration: 0.22)) {
+                        withMotion(Motion.standard) {
                             for id in ids { admin.removeTask(id) }
                         }
                     }
@@ -51,11 +51,11 @@ struct PingTasksView: View {
         .safeAreaInset(edge: .bottom) {
             if let pending = admin.pendingTaskRemoval {
                 UndoBar(text: "已删除“\(pending.name)”") {
-                    withAnimation(.easeInOut(duration: 0.22)) { admin.undoTaskRemoval() }
+                    withMotion(Motion.standard) { admin.undoTaskRemoval() }
                 }
             }
         }
-        .animation(.easeInOut(duration: 0.22), value: admin.pendingTaskRemoval?.id)
+        .motion(Motion.standard, value: admin.pendingTaskRemoval?.id)
         .adminToast(admin)
     }
 
@@ -154,7 +154,7 @@ struct PingTaskEditorView: View {
                 ErrorToast(message: toast) { self.toast = nil }
             }
         }
-        .animation(.spring(response: 0.36, dampingFraction: 0.86), value: toast)
+        .motion(Motion.spring, value: toast)
         .adminToast(admin)
         .task {
             await admin.loadIfNeeded()

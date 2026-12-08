@@ -12,7 +12,7 @@ extension View {
                 ErrorToast(message: message) { panel.toast = nil }
             }
         }
-        .animation(.spring(response: 0.36, dampingFraction: 0.86), value: panel.toast)
+        .motion(Motion.spring, value: panel.toast)
     }
 }
 
@@ -97,13 +97,15 @@ struct NotificationSettingsView: View {
                     }
                 }
                 .disabled(panel.isSendingTest || !settings.enabled)
+                .sensoryFeedback(.success, trigger: panel.testSentAt) { _, new in new != nil }
+                .motion(Motion.quick, value: panel.testSentAt)
             } footer: {
                 Text(panel.testSentAt != nil ? "已发送，看看有没有收到。" : "用上面的方式发一条测试通知。")
             }
         }
         .listStyle(.insetGrouped)
         .pickerStyle(.menu)
-        .animation(.easeInOut(duration: 0.22), value: settings.expireEnabled)
+        .motion(Motion.standard, value: settings.expireEnabled)
     }
 
     private func binding<T>(_ keyPath: WritableKeyPath<NotificationSettings, T>) -> Binding<T> {
@@ -156,11 +158,11 @@ struct LoginSessionsView: View {
         .safeAreaInset(edge: .bottom) {
             if let pending = panel.pendingSessionRemoval {
                 UndoBar(text: "“\(pending.device)”将下线") {
-                    withAnimation(.easeInOut(duration: 0.22)) { panel.undoSessionRemoval() }
+                    withMotion(Motion.standard) { panel.undoSessionRemoval() }
                 }
             }
         }
-        .animation(.easeInOut(duration: 0.22), value: panel.pendingSessionRemoval?.session)
+        .motion(Motion.standard, value: panel.pendingSessionRemoval?.session)
         .onAppear { if panel.isDemo { LaunchOptions.signalReady() } }
     }
 
@@ -172,7 +174,7 @@ struct LoginSessionsView: View {
                         .swipeActions {
                             if !panel.isCurrent(session) {
                                 Button("下线", role: .destructive) {
-                                    withAnimation(.easeInOut(duration: 0.22)) { panel.removeSession(session) }
+                                    withMotion(Motion.standard) { panel.removeSession(session) }
                                 }
                             }
                         }
@@ -315,6 +317,11 @@ struct ExecView: View {
             }
         }
         .listStyle(.insetGrouped)
+        // 结果逐台回来时，行高的变化和状态文字都平滑过渡；全部跑完震一下
+        .motion(Motion.standard, value: panel.run)
+        .sensoryFeedback(trigger: panel.run?.isFinished) { old, new in
+            old == false && new == true ? .success : nil
+        }
         .navigationTitle("执行命令")
         .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
@@ -480,7 +487,7 @@ struct PanelLogsView: View {
                     LogRow(log: log, isExpanded: expanded.contains(log.id))
                         .contentShape(Rectangle())
                         .onTapGesture {
-                            withAnimation(.easeInOut(duration: 0.22)) {
+                            withMotion(Motion.standard) {
                                 if expanded.contains(log.id) { expanded.remove(log.id) } else { expanded.insert(log.id) }
                             }
                         }

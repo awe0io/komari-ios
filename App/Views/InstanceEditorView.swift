@@ -182,7 +182,7 @@ struct InstanceEditorView: View {
                 ErrorToast(message: toast) { self.toast = nil }
             }
         }
-        .animation(.spring(response: 0.36, dampingFraction: 0.86), value: toast)
+        .motion(Motion.spring, value: toast)
         .onAppear(perform: loadExisting)
         .onDisappear(perform: saveEdits)
         .onChange(of: auth) { testResult = nil }

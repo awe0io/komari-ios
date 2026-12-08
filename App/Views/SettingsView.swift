@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import KomariKit
 
 struct SettingsView: View {
@@ -23,7 +24,7 @@ struct SettingsView: View {
                     }
                     .onDelete { offsets in
                         let ids = offsets.map { app.instances[$0].id }
-                        withAnimation(.easeInOut(duration: 0.22)) {
+                        withMotion(Motion.standard) {
                             for id in ids { app.remove(id) }
                         }
                     }
@@ -87,11 +88,11 @@ struct SettingsView: View {
             .safeAreaInset(edge: .bottom) {
                 if let pending = app.pendingDeletion {
                     UndoBar(text: "已删除“\(pending.name)”") {
-                        withAnimation(.easeInOut(duration: 0.22)) { app.undoRemove() }
+                        withMotion(Motion.standard) { app.undoRemove() }
                     }
                 }
             }
-            .animation(.easeInOut(duration: 0.22), value: app.pendingDeletion?.id)
+            .motion(Motion.standard, value: app.pendingDeletion?.id)
         }
     }
 
@@ -175,7 +176,7 @@ struct UndoBar: View {
         .floatingGlass(in: Capsule())
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .transition(.floatUp)
     }
 }
 
@@ -202,11 +203,12 @@ struct ErrorToast: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: onDismiss)
         .task(id: message) {
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
             try? await Task.sleep(for: .seconds(5))
             guard !Task.isCancelled else { return }
             onDismiss()
         }
-        .transition(.move(edge: .top).combined(with: .opacity))
+        .transition(.dropDown)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityHint("点一下关闭")
