@@ -31,6 +31,8 @@ final class AppModel {
             Keychain.isDisabled = true
             if launch.screen != .empty {
                 instances = [DemoData.instance]
+                // 设置页截图多放一个面板，看得到“其他面板”那一组
+                if launch.screen == .settings { instances.append(DemoData.secondInstance) }
                 selectedID = DemoData.instance.id
                 serverStyles = DemoData.serverStyles
             }

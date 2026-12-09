@@ -10,6 +10,13 @@ enum DemoData {
         auth: .apiKey
     )
 
+    static let secondInstance = Instance(
+        id: UUID(uuidString: "00000000-0000-4000-8000-000000000002")!,
+        name: "家里的面板",
+        url: URL(string: "https://monitor.example.org")!,
+        auth: .app
+    )
+
     /// 演示用的个性化：东京置顶并换了图标，香港换了图标。
     static var serverStyles: [String: ServerStyle] {
         let id = instance.id.uuidString
