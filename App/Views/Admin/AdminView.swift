@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import KomariKit
 
-/// 底栏“后台”标签：管理当前面板的服务器、延迟监测、执行命令、通知、登录设备和日志。还没有面板时给出“添加面板”。
+/// 底栏“后台”标签：管理当前面板。顶部是面板状态，常用的四项是磁贴，其余是导航列表。还没有面板时给出“添加面板”。
 struct AdminView: View {
     @Environment(AppModel.self) private var app
 
@@ -31,6 +31,10 @@ struct AdminView: View {
                             case .notifications: NotificationSettingsView(panel: admin.panel)
                             case .sessions: LoginSessionsView(panel: admin.panel)
                             case .logs: PanelLogsView(panel: admin.panel)
+                            case .site: SiteSettingsView(system: admin.system)
+                            case .plugins: PluginsView(system: admin.system)
+                            case .data: DataManagementView(system: admin.system)
+                            case .traffic(let uuid): TrafficCycleView(system: admin.system, uuid: uuid)
                             }
                         } else {
                             ContentUnavailableView("还没有添加面板", systemImage: "server.rack")
@@ -45,7 +49,10 @@ struct AdminView: View {
             async let clients: Void = admin.loadIfNeeded()
             async let notification: Void = admin.panel.loadNotification()
             async let sessions: Void = admin.panel.loadSessions()
-            _ = await (clients, notification, sessions)
+            async let site: Void = admin.system.loadSite()
+            async let plugins: Void = admin.system.loadPlugins()
+            async let database: Void = admin.system.loadDatabase()
+            _ = await (clients, notification, sessions, site, plugins, database)
         }
         .onChange(of: app.selected?.id) {
             path = []
@@ -85,38 +92,52 @@ struct AdminView: View {
     private func manageList(admin: AdminModel, instance: Instance) -> some View {
         List {
             Section {
-                NavigationLink(value: AdminRoute.servers) {
-                    AdminEntryRow(title: "服务器", symbol: "server.rack", color: Color(uiColor: .systemBlue),
-                                  count: admin.hasLoaded ? admin.clients.count : nil)
-                }
-                NavigationLink(value: AdminRoute.pingTasks) {
-                    AdminEntryRow(title: "延迟监测", symbol: "stopwatch", color: Color(uiColor: .systemIndigo),
-                                  count: admin.hasLoaded ? admin.pingTasks.count : nil)
-                }
-                NavigationLink(value: AdminRoute.exec) {
-                    AdminEntryRow(title: "执行命令", symbol: "apple.terminal", color: Color(uiColor: .systemGray))
-                }
+                AdminStatusCard(admin: admin, instance: instance)
             } footer: {
-                if let error = admin.loadError {
-                    Text("刷新失败：\(AdminModel.message(error))")
-                } else if app.instances.count > 1 {
-                    Text("管理的是“\(instance.name)”，改动直接保存到面板。在“设置”里切换面板。")
-                } else {
-                    Text("管理的是“\(instance.name)”，改动直接保存到面板。")
+                if app.instances.count > 1 {
+                    Text("改动直接保存到这个面板。在“设置”里切换面板。")
                 }
             }
 
+            // 常用的四项做成磁贴，一眼看到数量，也和“设置”的列表区分开
             Section {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                    AdminTile(title: "服务器", symbol: "server.rack", color: Color(uiColor: .systemBlue),
+                              value: admin.hasLoaded ? admin.clients.count : nil) { path.append(.servers) }
+                    AdminTile(title: "延迟监测", symbol: "stopwatch", color: Color(uiColor: .systemIndigo),
+                              value: admin.hasLoaded ? admin.pingTasks.count : nil) { path.append(.pingTasks) }
+                    AdminTile(title: "登录设备", symbol: "laptopcomputer.and.iphone", color: Color(uiColor: .systemGreen),
+                              value: admin.panel.sessions?.data.count) { path.append(.sessions) }
+                    AdminTile(title: "插件", symbol: "puzzlepiece.extension", color: Color(uiColor: .systemPurple),
+                              value: admin.system.hasLoadedPlugins ? admin.system.enabledPluginCount : nil) { path.append(.plugins) }
+                }
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            }
+
+            Section {
+                NavigationLink(value: AdminRoute.exec) {
+                    AdminEntryRow(title: "执行命令", symbol: "apple.terminal", color: Color(uiColor: .systemGray))
+                }
                 NavigationLink(value: AdminRoute.notifications) {
                     AdminEntryRow(title: "通知", symbol: "bell.badge", color: Color(uiColor: .systemRed),
                                   value: notificationSummary(admin.panel))
                 }
-                NavigationLink(value: AdminRoute.sessions) {
-                    AdminEntryRow(title: "登录设备", symbol: "laptopcomputer.and.iphone", color: Color(uiColor: .systemGreen),
-                                  count: admin.panel.sessions?.data.count)
-                }
                 NavigationLink(value: AdminRoute.logs) {
                     AdminEntryRow(title: "日志", symbol: "doc.text", color: Color(uiColor: .systemOrange))
+                }
+            } header: {
+                Text("工具")
+            }
+
+            Section {
+                NavigationLink(value: AdminRoute.site) {
+                    AdminEntryRow(title: "站点和主题", symbol: "globe", color: Color(uiColor: .systemTeal),
+                                  value: admin.system.currentThemeName)
+                }
+                NavigationLink(value: AdminRoute.data) {
+                    AdminEntryRow(title: "数据", symbol: "internaldrive", color: Color(uiColor: .systemBrown),
+                                  value: admin.system.database?.total.map { KomariFormat.bytes(Double($0)) })
                 }
             } header: {
                 Text("面板")
@@ -133,14 +154,19 @@ struct AdminView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .listSectionSpacing(24)
-        .contentMargins(.top, 12, for: .scrollContent)
-        .refreshable {
-            async let clients: Void = admin.load()
-            async let notification: Void = admin.panel.loadNotification()
-            async let sessions: Void = admin.panel.loadSessions()
-            _ = await (clients, notification, sessions)
-        }
+        .listSectionSpacing(20)
+        .contentMargins(.top, 8, for: .scrollContent)
+        .refreshable { await reload(admin) }
+    }
+
+    private func reload(_ admin: AdminModel) async {
+        async let clients: Void = admin.load()
+        async let notification: Void = admin.panel.loadNotification()
+        async let sessions: Void = admin.panel.loadSessions()
+        async let site: Void = admin.system.loadSite()
+        async let plugins: Void = admin.system.loadPlugins()
+        async let database: Void = admin.system.loadDatabase()
+        _ = await (clients, notification, sessions, site, plugins, database)
     }
 
     private func notificationSummary(_ panel: PanelModel) -> String? {
@@ -177,5 +203,118 @@ private struct AdminEntryRow: View {
                 }
             }
         }
+    }
+}
+
+/// 后台顶部的状态卡片：面板连得上吗、有没有服务器离线，下面一行是地址和版本。
+private struct AdminStatusCard: View {
+    let admin: AdminModel
+    let instance: Instance
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(tone)
+                    .frame(width: 8, height: 8)
+                Text(status)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(tone == Palette.success ? Palette.text : tone)
+                    .lineLimit(1)
+                    .contentTransition(.opacity)
+                Spacer(minLength: 8)
+                if admin.isLoading && !admin.hasLoaded {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+            }
+            Text(detail)
+                .font(Typo.secondaryBody)
+                .foregroundStyle(Palette.secondary)
+                .lineLimit(2)
+                .padding(.leading, 16)
+        }
+        .padding(.vertical, 4)
+        .motion(Motion.standard, value: status)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var offline: Int {
+        admin.dashboard.nodes.count - admin.dashboard.onlineCount
+    }
+
+    private var status: String {
+        if let error = admin.loadError {
+            return error.isAuthProblem ? "没有管理权限" : "连不上面板"
+        }
+        if !admin.hasLoaded { return "正在连接…" }
+        if offline > 0 { return "\(offline) 台服务器离线" }
+        return "面板运行正常"
+    }
+
+    private var tone: Color {
+        if admin.loadError != nil { return Palette.danger }
+        if !admin.hasLoaded { return Palette.tertiary }
+        return offline > 0 ? Palette.warning : Palette.success
+    }
+
+    private var detail: String {
+        if let error = admin.loadError { return AdminModel.message(error) }
+        var parts = [instance.address]
+        if let version = admin.dashboard.version?.version, !version.isEmpty {
+            parts.append("Komari \(version)")
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// 后台的磁贴：彩色圆形图标、右上角的数量、下面是名字。点了进入对应页面。
+private struct AdminTile: View {
+    var title: String
+    var symbol: String
+    var color: Color
+    var value: Int?
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top) {
+                    Image(systemName: symbol)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 32, height: 32)
+                        .background(color, in: Circle())
+                    Spacer(minLength: 4)
+                    Text(value.map { "\($0)" } ?? "–")
+                        .font(.system(size: 26, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(value == nil ? Palette.tertiary : Palette.text)
+                        .liveNumber(value ?? -1)
+                }
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Palette.secondary)
+                    .lineLimit(1)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(TileButtonStyle())
+        .accessibilityLabel(value.map { "\(title)，\($0)" } ?? title)
+    }
+}
+
+/// 按下时轻轻缩一下、变淡，松手回弹。
+struct TileButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
+            .animation(Motion.quick, value: configuration.isPressed)
     }
 }

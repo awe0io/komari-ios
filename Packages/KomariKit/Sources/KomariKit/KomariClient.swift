@@ -229,6 +229,19 @@ public struct KomariClient: Sendable {
         return value
     }
 
+    /// REST 写操作：只看是否成功，不要返回内容。
+    func restVoid(path: String, query: [URLQueryItem] = [], method: String = "GET", body: JSONValue? = nil) async throws {
+        let data = try body.map { try JSONEncoder().encode($0) }
+        let (raw, response) = try await send(makeRequest(endpoint(path, query: query), method: method, body: data))
+        guard (200..<300).contains(response.statusCode) else {
+            throw errorFromBody(status: response.statusCode, data: raw)
+        }
+        if let envelope = try? JSONDecoder.komari().decode(RestStatus.self, from: raw),
+           let status = envelope.status, status != "success" {
+            throw KomariError.fromResponse(status: response.statusCode, message: envelope.message)
+        }
+    }
+
     func rpc<T: Decodable>(_ type: T.Type, method: String, params: JSONValue = .object([:])) async throws -> T {
         let data = try await rpcCall(method: method, params: params)
         let decoder = JSONDecoder.komari()

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import KomariKit
 
 /// 一个面板的服务器列表：顶部概览，下面按分组列出服务器，在线的在前。
@@ -9,10 +10,20 @@ struct ServerListView: View {
 
     @State private var query = ""
     @State private var styling: DashboardModel.Entry?
+    @State private var execTarget: DashboardModel.Entry?
+    @State private var editing: DashboardModel.Entry?
+    @AppStorage("home.sort") private var sort: HomeSort = .panel
+    @AppStorage("home.filter") private var filter: HomeFilter = .all
 
-    /// 置顶的单独放最上面一组，其余按面板的分组。
+    /// 置顶的单独放最上面一组，其余按面板的分组；选了别的排序时不分组，按指标排成一列。
     private var sections: [DashboardModel.NodeGroup] {
         let groups = model.groups(matching: query)
+            .map { DashboardModel.NodeGroup(title: $0.title, entries: $0.entries.filter(filter.includes)) }
+            .filter { !$0.entries.isEmpty }
+        if sort != .panel {
+            let all = groups.flatMap(\.entries).sorted(by: sort.ascending)
+            return all.isEmpty ? [] : [DashboardModel.NodeGroup(title: sort.title, entries: all)]
+        }
         let pinned = groups.flatMap(\.entries).filter { style($0)?.pinned == true }
         guard !pinned.isEmpty else { return groups }
         let ids = Set(pinned.map(\.id))
@@ -69,6 +80,19 @@ struct ServerListView: View {
                     ContentUnavailableView.search(text: query)
                 }
                 .listRowBackground(Color.clear)
+            } else if groups.isEmpty {
+                Section {
+                    ContentUnavailableView {
+                        Label(filter.emptyTitle, systemImage: filter == .offline ? "checkmark.circle" : "moon.zzz")
+                    } description: {
+                        Text("换成“全部”就能看到其他服务器。")
+                    } actions: {
+                        Button("显示全部") { withMotion { filter = .all } }
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.capsule)
+                    }
+                }
+                .listRowBackground(Color.clear)
             } else {
                 // 一台服务器一张卡片；有分组时在每组第一张上面写组名
                 ForEach(groups) { group in
@@ -81,6 +105,29 @@ struct ServerListView: View {
                                         .opacity(0)
                                 }
                                 .contextMenu { menu(for: entry) }
+                                .swipeActions(edge: .leading) {
+                                    let pinned = style(entry)?.pinned == true
+                                    Button {
+                                        togglePin(entry)
+                                    } label: {
+                                        Label(pinned ? "取消置顶" : "置顶", systemImage: pinned ? "pin.slash" : "pin")
+                                    }
+                                    .tint(Color(uiColor: .systemOrange))
+                                }
+                                .swipeActions(edge: .trailing) {
+                                    Button {
+                                        editing = entry
+                                    } label: {
+                                        Label("编辑", systemImage: "slider.horizontal.3")
+                                    }
+                                    .tint(Color(uiColor: .systemBlue))
+                                    Button {
+                                        execTarget = entry
+                                    } label: {
+                                        Label("命令", systemImage: "apple.terminal")
+                                    }
+                                    .tint(Color(uiColor: .systemGray))
+                                }
                         } header: {
                             if groups.count > 1, index == 0 {
                                 Text(group.title)
@@ -95,6 +142,10 @@ struct ServerListView: View {
         // 服务器上线、下线时卡片换位置；加载完时骨架换成真数据
         .motion(Motion.standard, value: model.entries.map { "\($0.node.uuid)\($0.isOnline)" })
         .motion(Motion.standard, value: model.hasLoaded)
+        .motion(Motion.standard, value: sort)
+        .motion(Motion.standard, value: filter)
+        .sensoryFeedback(.selection, trigger: sort)
+        .sensoryFeedback(.selection, trigger: filter)
         // 第一个分组（概览卡片）没有标题，系统默认还是留出标题的高度；收紧，和设置页的间距一致
         .contentMargins(.top, 12, for: .scrollContent)
         .navigationTitle("服务器")
@@ -114,8 +165,48 @@ struct ServerListView: View {
                 }
             }
         }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Section("排序") {
+                        Picker("排序", selection: $sort) {
+                            ForEach(HomeSort.allCases) { option in
+                                Label(option.title, systemImage: option.symbol).tag(option)
+                            }
+                        }
+                        .pickerStyle(.inline)
+                    }
+                    Section("显示") {
+                        Picker("显示", selection: $filter) {
+                            ForEach(HomeFilter.allCases) { option in
+                                Text(option.title).tag(option)
+                            }
+                        }
+                        .pickerStyle(.inline)
+                    }
+                } label: {
+                    Image(systemName: sort == .panel && filter == .all
+                          ? "line.3.horizontal.decrease.circle"
+                          : "line.3.horizontal.decrease.circle.fill")
+                }
+                .accessibilityLabel("排序和筛选")
+            }
+        }
         .refreshable {
             await model.refresh(full: true)
+        }
+        .sheet(item: $execTarget) { entry in
+            let admin = app.admin(for: model.instance)
+            NavigationStack {
+                ExecView(admin: admin, preselected: [entry.id])
+            }
+            .task { await admin.loadIfNeeded() }
+        }
+        .sheet(item: $editing) { entry in
+            let admin = app.admin(for: model.instance)
+            NavigationStack {
+                ServerEditorView(admin: admin, uuid: entry.id)
+            }
         }
         .sheet(item: $styling) { entry in
             ServerStyleSheet(
@@ -131,20 +222,134 @@ struct ServerListView: View {
 }
 
 extension ServerListView {
+    fileprivate func togglePin(_ entry: DashboardModel.Entry) {
+        var next = style(entry) ?? ServerStyle()
+        next.pinned.toggle()
+        withMotion { app.setStyle(next, for: entry.id, in: model.instance) }
+    }
+
     @ViewBuilder
     fileprivate func menu(for entry: DashboardModel.Entry) -> some View {
         let current = style(entry) ?? ServerStyle()
-        Button {
-            var next = current
-            next.pinned.toggle()
-            withMotion { app.setStyle(next, for: entry.id, in: model.instance) }
-        } label: {
-            Label(current.pinned ? "取消置顶" : "置顶", systemImage: current.pinned ? "pin.slash" : "pin")
+        Section {
+            Button {
+                togglePin(entry)
+            } label: {
+                Label(current.pinned ? "取消置顶" : "置顶", systemImage: current.pinned ? "pin.slash" : "pin")
+            }
+            Button {
+                styling = entry
+            } label: {
+                Label("更换图标", systemImage: "paintpalette")
+            }
         }
-        Button {
-            styling = entry
-        } label: {
-            Label("更换图标", systemImage: "paintpalette")
+        Section {
+            Button {
+                execTarget = entry
+            } label: {
+                Label("执行命令", systemImage: "apple.terminal")
+            }
+            Button {
+                editing = entry
+            } label: {
+                Label("编辑服务器", systemImage: "slider.horizontal.3")
+            }
+            if let ip = app.admin(for: model.instance).client(entry.id)?.ipv4, !ip.isEmpty {
+                Button {
+                    UIPasteboard.general.string = ip
+                } label: {
+                    Label("复制 IP", systemImage: "doc.on.doc")
+                }
+            }
+        }
+    }
+}
+
+/// 首页的排序方式。
+enum HomeSort: String, CaseIterable, Identifiable {
+    case panel, name, cpu, memory, network, expiry
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .panel: "面板顺序"
+        case .name: "名称"
+        case .cpu: "CPU 占用"
+        case .memory: "内存占用"
+        case .network: "网速"
+        case .expiry: "到期时间"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .panel: "list.bullet"
+        case .name: "textformat"
+        case .cpu: "cpu"
+        case .memory: "memorychip"
+        case .network: "arrow.up.arrow.down"
+        case .expiry: "calendar"
+        }
+    }
+
+    /// 占用和网速从高到低，到期从近到远；离线的总在最后。
+    func ascending(_ a: DashboardModel.Entry, _ b: DashboardModel.Entry) -> Bool {
+        if a.isOnline != b.isOnline, self != .name, self != .expiry { return a.isOnline }
+        switch self {
+        case .panel:
+            return false
+        case .name:
+            return a.node.displayName.localizedStandardCompare(b.node.displayName) == .orderedAscending
+        case .cpu:
+            return (a.status?.cpu ?? 0) > (b.status?.cpu ?? 0)
+        case .memory:
+            return (a.status?.ramFraction ?? 0) > (b.status?.ramFraction ?? 0)
+        case .network:
+            return Self.speed(a) > Self.speed(b)
+        case .expiry:
+            return Self.expiry(a) < Self.expiry(b)
+        }
+    }
+
+    private static func speed(_ entry: DashboardModel.Entry) -> Double {
+        (entry.status?.netIn ?? 0) + (entry.status?.netOut ?? 0)
+    }
+
+    /// 没设到期日或者是长期的排到最后。
+    private static func expiry(_ entry: DashboardModel.Entry) -> Date {
+        guard let date = entry.node.expiredAt, date.isMeaningful, !ServerDraft.isLongTerm(date) else { return .distantFuture }
+        return date
+    }
+}
+
+/// 首页只看在线或离线的。
+enum HomeFilter: String, CaseIterable, Identifiable {
+    case all, online, offline
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: "全部"
+        case .online: "只看在线"
+        case .offline: "只看离线"
+        }
+    }
+
+    var emptyTitle: String {
+        switch self {
+        case .all: "没有服务器"
+        case .online: "没有在线的服务器"
+        case .offline: "没有离线的服务器"
+        }
+    }
+
+    func includes(_ entry: DashboardModel.Entry) -> Bool {
+        switch self {
+        case .all: true
+        case .online: entry.isOnline
+        case .offline: !entry.isOnline
         }
     }
 }

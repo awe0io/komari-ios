@@ -139,7 +139,7 @@ struct RootView: View {
         case .settings:
             tab = .settings
         case .admin, .adminServers, .adminServer, .adminServerBottom, .adminPing, .adminPingTask,
-             .adminExec, .adminNotify, .adminSessions, .adminLogs:
+             .adminExec, .adminNotify, .adminSessions, .adminLogs, .adminSite, .adminPlugins, .adminData, .adminTraffic:
             tab = .admin
         case .add: addingInstance = true
         case .scan:

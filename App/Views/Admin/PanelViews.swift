@@ -140,6 +140,7 @@ struct NotificationSettingsView: View {
 
 struct LoginSessionsView: View {
     let panel: PanelModel
+    @State private var confirmingAll = false
 
     var body: some View {
         Group {
@@ -182,9 +183,22 @@ struct LoginSessionsView: View {
             } footer: {
                 Text("左滑让设备下线，它下次要重新登录。")
             }
+
+            if panel.sortedSessions.contains(where: { !panel.isCurrent($0) }) {
+                Section {
+                    Button("让其他设备全部下线", role: .destructive) { confirmingAll = true }
+                } footer: {
+                    Text("这台手机保持登录，其他设备都要重新登录。")
+                }
+            }
         }
         .listStyle(.insetGrouped)
         .refreshable { await panel.loadSessions() }
+        .confirmationDialog("让其他设备全部下线？", isPresented: $confirmingAll, titleVisibility: .visible) {
+            Button("全部下线", role: .destructive) {
+                Task { await panel.removeOtherSessions() }
+            }
+        }
     }
 }
 
@@ -245,6 +259,8 @@ private struct SessionRow: View {
 
 struct ExecView: View {
     let admin: AdminModel
+    /// 从首页某台服务器进来时只选中它。
+    var preselected: Set<String>? = nil
     private var panel: PanelModel { admin.panel }
 
     @State private var command = LaunchOptions.current.screen == .adminExec ? "uptime" : ""
@@ -409,7 +425,7 @@ struct ExecView: View {
     private func preselect() {
         guard !didPreselect, !admin.clients.isEmpty else { return }
         didPreselect = true
-        selected = Set(admin.clients.map(\.uuid).filter(isOnline))
+        selected = preselected ?? Set(admin.clients.map(\.uuid).filter(isOnline))
     }
 
     private func start(code: String?) {

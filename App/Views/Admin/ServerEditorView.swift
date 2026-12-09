@@ -23,6 +23,7 @@ struct ServerEditorView: View {
             .task {
                 await admin.loadIfNeeded()
                 loadDraft()
+                await admin.system.loadTraffic(uuid)
             }
             .onChange(of: admin.hasLoaded) { loadDraft() }
             .onChange(of: draft) { old, new in
@@ -206,10 +207,16 @@ struct ServerEditorView: View {
                     }
                 }
             }
+            NavigationLink {
+                TrafficCycleView(system: admin.system, uuid: uuid)
+                    .secondaryPage()
+            } label: {
+                LabeledContent("统计周期", value: admin.system.traffic[uuid]?.cycleMode.title ?? "")
+            }
         } header: {
             Text("流量")
         } footer: {
-            Text("留空表示不限。")
+            Text("留空表示不限。统计周期决定用量什么时候清零。")
         }
         .pickerStyle(.menu)
     }

@@ -224,6 +224,10 @@ struct LaunchOptions {
         case adminNotify = "admin-notify"
         case adminSessions = "admin-sessions"
         case adminLogs = "admin-logs"
+        case adminSite = "admin-site"
+        case adminPlugins = "admin-plugins"
+        case adminData = "admin-data"
+        case adminTraffic = "admin-traffic"
     }
 
     var isDemo: Bool
@@ -247,7 +251,8 @@ struct LaunchOptions {
     /// 演示模式下一启动就停在“后台”标签（后台各页的截图）。
     var opensAdmin: Bool {
         isDemo && [.admin, .adminServers, .adminServer, .adminServerBottom, .adminPing, .adminPingTask,
-                    .adminExec, .adminNotify, .adminSessions, .adminLogs].contains(screen)
+                    .adminExec, .adminNotify, .adminSessions, .adminLogs, .adminSite, .adminPlugins, .adminData,
+                    .adminTraffic].contains(screen)
     }
 
     /// 演示模式下一启动就停在“设置”标签。

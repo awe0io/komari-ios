@@ -26,6 +26,8 @@ final class AdminModel {
     let dashboard: DashboardModel
     /// 通知、登录设备、执行命令、日志
     let panel: PanelModel
+    /// 站点、插件、数据、流量周期
+    let system: SystemModel
 
     @ObservationIgnored private var scriptDomain: String?
     @ObservationIgnored private var hasScriptDomain = false
@@ -36,6 +38,7 @@ final class AdminModel {
     init(dashboard: DashboardModel) {
         self.dashboard = dashboard
         self.panel = PanelModel(dashboard: dashboard)
+        self.system = SystemModel(dashboard: dashboard)
         if dashboard.isDemo { applyDemo() }
     }
 
