@@ -419,7 +419,7 @@ struct OverviewCard: View {
     var onRelogin: () -> Void
     var onOpen: (String) -> Void = { _ in }
 
-    /// 地球直径；放在右下角，往外探出一截（右边 40、下边 60），被卡片圆角裁掉。
+    /// 地球直径；放在右下角，往外探出一截（右边 58、下边 60），左边缘不压到数字，被卡片圆角裁掉。
     private let globeSize: CGFloat = 260
 
     var body: some View {
@@ -515,7 +515,7 @@ struct OverviewCard: View {
             if !markers.isEmpty {
                 GlobeView(markers: markers, hubID: hubID, onSelect: onOpen)
                     .frame(width: globeSize, height: globeSize)
-                    .offset(x: 40, y: 60)
+                    .offset(x: 58, y: 60)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))

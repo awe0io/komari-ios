@@ -64,7 +64,7 @@ struct GlobeView: View {
         let sum = points.reduce(SIMD3<Double>.zero, +)
         let lat = atan2(sum.y, (sum.x * sum.x + sum.z * sum.z).squareRoot())
         let lon = atan2(-sum.z, sum.x) * 180 / .pi
-        return (GlobeGeometry.yaw(centering: lon + 9), min(max(lat - 0.23, 0.1), Self.pitchLimit))
+        return (GlobeGeometry.yaw(centering: lon + 16), min(max(lat - 0.23, 0.1), Self.pitchLimit))
     }
 
     private func angles(at date: Date) -> (yaw: Double, pitch: Double) {
