@@ -25,8 +25,8 @@ permissions:
 jobs:
   build:
     name: 编译、打包、截图
-    # arm64 机器编译快一倍多（Intel 版编译要 17 分钟）。arm64 排不上队时，在仓库变量里设 MAC_RUNNER=macos-26-intel 换回 Intel，不用改这里
-    runs-on: ${{ vars.MAC_RUNNER || 'macos-26' }}
+    # 只用 arm64：编译比 Intel 快一倍多（Intel 要 17 分钟）。排队就等或重跑，不换 Intel
+    runs-on: macos-26
     timeout-minutes: 60
     env:
       # brew 每次自动 update 要一两分钟

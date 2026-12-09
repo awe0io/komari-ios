@@ -23,6 +23,7 @@ Komari 服务器监控的原生 SwiftUI iOS 客户端（iOS 17+）。Claude Code
 - 仓库没开自动合并，也没有必需检查：`gh pr merge --auto` 会不等检查立刻合并。等 `gh pr checks` 全绿再 `gh pr merge --squash`。
 - 合并到 main 自动打未签名 IPA，发 GitHub Release。Release 一出来就把下载链接发给用户。
 - 截图用演示数据：启动参数 `-demo -demo-screen <页面>`，页面就绪后调 `LaunchOptions.signalReady()`。新页面要在 `LaunchOptions.Screen`、`AdminRoute.demoPath` 登记，并在 `scripts/screenshots.sh` 加一行。用 `gh run download` 取截图来看。
+- mac 机器只用 arm64（`macos-26`），排队也不换 Intel。
 - mac 机器常排队：任务一步没跑就以 cancelled / abandoned 结束是没分到机器，`gh run rerun <id> --failed`。同一分支推新提交会自动取消旧的那轮。
 
 ## 约定
