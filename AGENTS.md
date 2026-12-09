@@ -17,7 +17,8 @@ Komari 服务器监控的原生 SwiftUI iOS 客户端（iOS 17+）。Claude Code
 
 ## 构建只在云端
 
-- 这台服务器跑不了 Xcode 和 Swift，不要在本地编译，也不要装工具链。推分支开 PR，GitHub Actions 的 macOS 机器跑：单元测试 → 模拟器编译 → 截图。只改 `.md` 不触发 CI。
+- 这台服务器跑不了 Xcode 和 Swift，不要在本地编译，也不要装工具链。推分支开 PR，GitHub Actions 的 macOS 机器跑：模拟器编译 → 截图（main 上再加打包发版、单元测试）。只改 `.md` 不触发 CI。
+- PR 上不跑 KomariKit 单元测试（慢的构建机要二十多分钟），main 上在发版、截图之后跑。PR 截图只截描述里 `截图：35 36 37` 这一行点名的编号（改了哪些页面就写哪些），没写这一行就全截，慢的时候一张要一分多钟。
 - 合并到 main 自动打未签名 IPA，发 GitHub Release。Release 一出来就把下载链接发给用户。
 - 截图用演示数据：启动参数 `-demo -demo-screen <页面>`，页面就绪后调 `LaunchOptions.signalReady()`。新页面要在 `LaunchOptions.Screen`、`AdminRoute.demoPath` 登记，并在 `scripts/screenshots.sh` 加一行。用 `gh run download` 取截图来看。
 - mac 机器常排队：任务一步没跑就以 cancelled / abandoned 结束是没分到机器，`gh run rerun <id> --failed`。同一分支推新提交会自动取消旧的那轮。
