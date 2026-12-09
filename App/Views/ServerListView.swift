@@ -1,12 +1,13 @@
 import SwiftUI
 import UIKit
-import Charts
 import KomariKit
 
 /// 一个面板的服务器列表：顶部概览，下面按分组列出服务器，在线的在前。
 struct ServerListView: View {
     @Environment(AppModel.self) private var app
     let model: DashboardModel
+    /// 打开某台服务器的详情（地球上点图标时用）。
+    var onOpen: (String) -> Void = { _ in }
     var onRelogin: () -> Void
 
     @State private var query = ""
@@ -37,14 +38,25 @@ struct ServerListView: View {
     }
 
     private func style(_ entry: DashboardModel.Entry) -> ServerStyle? {
-        app.style(entry.id, in: model.instance)
+        style(of: entry.id)
+    }
+
+    private func style(of id: String) -> ServerStyle? {
+        app.style(id, in: model.instance)
     }
 
     var body: some View {
         let groups = sections
         List {
             Section {
-                OverviewCard(model: model, headline: app.headline(for: model.instance), onRelogin: onRelogin)
+                OverviewCard(
+                    model: model,
+                    headline: app.headline(for: model.instance),
+                    styles: Dictionary(model.nodes.compactMap { node in style(of: node.uuid).map { (node.uuid, $0) } }, uniquingKeysWith: { first, _ in first }),
+                    onRelogin: onRelogin,
+                    onOpen: onOpen
+                )
+                .listRowInsets(EdgeInsets())
             }
 
             if !model.hasLoaded {
@@ -399,11 +411,16 @@ private struct SearchWhenLong: ViewModifier {
 
 // MARK: - 概览
 
-/// 首页顶上的实时概览：一句话状态 → 总网速大数字和在线数 → 最近两分钟的网速曲线 → 每台服务器一格的健康条。
+/// 首页顶上的概览卡片：左边一句话状态和两个大数字，右下角露出“你的服务器星球”。
 struct OverviewCard: View {
     let model: DashboardModel
     var headline: Headline?
+    var styles: [String: ServerStyle] = [:]
     var onRelogin: () -> Void
+    var onOpen: (String) -> Void = { _ in }
+
+    /// 地球直径；放在右下角，往外探出一截，被卡片圆角裁掉。
+    private let globeSize: CGFloat = 260
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -430,56 +447,43 @@ struct OverviewCard: View {
                     .padding(.top, 2)
             }
 
-            // 左边两个大数字（总网速、在线数），右边可以拖着转的地球
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(KomariFormat.speed(model.totalUploadSpeed + model.totalDownloadSpeed))
-                            .font(Typo.statValue)
-                            .foregroundStyle(Palette.text)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                            .liveNumber(model.totalUploadSpeed + model.totalDownloadSpeed)
-                        Text("↑ \(KomariFormat.speed(model.totalUploadSpeed))  ↓ \(KomariFormat.speed(model.totalDownloadSpeed))")
-                            .font(Typo.caption.monospacedDigit())
-                            .foregroundStyle(Palette.secondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .liveNumber(model.totalUploadSpeed + model.totalDownloadSpeed)
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("总网速")
-                    .accessibilityValue("\(KomariFormat.speed(model.totalUploadSpeed + model.totalDownloadSpeed))，上传 \(KomariFormat.speed(model.totalUploadSpeed))，下载 \(KomariFormat.speed(model.totalDownloadSpeed))")
-                    VStack(alignment: .leading, spacing: 2) {
-                        (Text("\(model.onlineCount)").foregroundStyle(Palette.text)
-                            + Text("/\(model.nodes.count)").foregroundStyle(Palette.secondary))
-                            .font(Typo.statValue)
-                            .lineLimit(1)
-                            .liveNumber(model.onlineCount)
-                        Text("在线")
-                            .font(Typo.caption)
-                            .foregroundStyle(Palette.secondary)
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("在线")
-                    .accessibilityValue("\(model.onlineCount) 台，共 \(model.nodes.count) 台")
+            Spacer(minLength: 28)
+
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(KomariFormat.speed(model.totalUploadSpeed + model.totalDownloadSpeed))
+                        .font(Typo.statValue)
+                        .foregroundStyle(Palette.text)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .liveNumber(model.totalUploadSpeed + model.totalDownloadSpeed)
+                    Text("↑ \(KomariFormat.speed(model.totalUploadSpeed))  ↓ \(KomariFormat.speed(model.totalDownloadSpeed))")
+                        .font(Typo.caption.monospacedDigit())
+                        .foregroundStyle(Palette.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .liveNumber(model.totalUploadSpeed + model.totalDownloadSpeed)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("总网速")
+                .accessibilityValue("\(KomariFormat.speed(model.totalUploadSpeed + model.totalDownloadSpeed))，上传 \(KomariFormat.speed(model.totalUploadSpeed))，下载 \(KomariFormat.speed(model.totalDownloadSpeed))")
 
-                GlobeView(markers: globeMarkers)
-                    .frame(width: 156, height: 156)
+                VStack(alignment: .leading, spacing: 2) {
+                    (Text("\(model.onlineCount)").foregroundStyle(Palette.text)
+                        + Text("/\(model.nodes.count)").foregroundStyle(Palette.secondary))
+                        .font(Typo.statValue)
+                        .lineLimit(1)
+                        .liveNumber(model.onlineCount)
+                    Text("在线")
+                        .font(Typo.caption)
+                        .foregroundStyle(Palette.secondary)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("在线")
+                .accessibilityValue("\(model.onlineCount) 台，共 \(model.nodes.count) 台")
             }
-            .padding(.top, 12)
-
-            ThroughputSparkline(samples: model.throughput)
-                .frame(height: 56)
-                .padding(.top, 12)
-
-            if !model.nodes.isEmpty {
-                FleetStrip(entries: model.entries)
-                    .frame(height: 6)
-                    .padding(.top, 12)
-            }
+            // 数字只占左半边，右边留给地球
+            .frame(maxWidth: 170, alignment: .leading)
 
             if let issue = model.authIssue {
                 Button(action: onRelogin) {
@@ -497,25 +501,50 @@ struct OverviewCard: View {
                     .padding(.horizontal, 12)
                     .frame(minHeight: 44)
                     .background(Palette.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    // 垫一层不透明的底，地球转到下面也看得清
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .padding(.top, 12)
+                .padding(.top, 16)
             }
         }
-        .padding(.vertical, 8)
+        .padding(20)
+        .frame(maxWidth: .infinity, minHeight: 236, alignment: .topLeading)
+        // 地球垫在文字后面，不参与排版
+        .background(alignment: .bottomTrailing) {
+            if !markers.isEmpty {
+                GlobeView(markers: markers, hubID: hubID, onSelect: onOpen)
+                    .frame(width: globeSize, height: globeSize)
+                    .offset(x: 72, y: 78)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 
-    /// 按国家合并的服务器，地球上一个国家一个标记。
-    private var globeMarkers: [GlobeView.Marker] {
-        var result: [String: GlobeView.Marker] = [:]
-        for entry in model.entries {
-            guard let code = GlobeGeometry.countryCode(entry.node.region) else { continue }
-            var marker = result[code] ?? GlobeView.Marker(code: code, flag: GlobeGeometry.flag(code), online: 0, total: 0)
-            marker.total += 1
-            if entry.isOnline { marker.online += 1 }
-            result[code] = marker
+    /// 每台服务器一个标记；同一个国家的错开一点。不知道在哪的不画。
+    private var markers: [GlobeView.Marker] {
+        var perCountry: [String: Int] = [:]
+        return model.entries.compactMap { entry in
+            guard let code = GlobeGeometry.countryCode(entry.node.region),
+                  let base = GlobeGeometry.coordinate(code) else { return nil }
+            let index = perCountry[code, default: 0]
+            perCountry[code] = index + 1
+            let spot = GlobeGeometry.spread(base, index: index)
+            return GlobeView.Marker(
+                id: entry.id,
+                lat: spot.0,
+                lon: spot.1,
+                region: entry.node.region,
+                style: styles[entry.id],
+                online: entry.isOnline
+            )
         }
-        return result.values.sorted { $0.code < $1.code }
+    }
+
+    /// 弧线的起点：置顶的第一台，没有置顶就是第一台在线的。
+    private var hubID: String? {
+        let entries = model.entries
+        return entries.first { styles[$0.id]?.pinned == true }?.id ?? entries.first(where: \.isOnline)?.id
     }
 
     private var tone: Color {
@@ -531,112 +560,6 @@ struct OverviewCard: View {
         if model.instance.auth == .app { return "扫码绑定已失效，点这里重新扫码" }
         if issue == .twoFactorRequired { return "登录已过期，需要重新输入两步验证码" }
         return "登录失败：\(issue.localizedDescription)"
-    }
-}
-
-/// 最近两分钟的总网速：下载一条实线带淡面积，上传 50% 的强调色。没有坐标轴，只看起伏。
-private struct ThroughputSparkline: View {
-    var samples: [DashboardModel.ThroughputSample]
-
-    var body: some View {
-        let peak = max(samples.map { max($0.up, $0.down) }.max() ?? 0, 1)
-        Chart {
-            ForEach(samples) { sample in
-                AreaMark(
-                    x: .value("时间", sample.time),
-                    yStart: .value("起点", 0),
-                    yEnd: .value("下载", sample.down)
-                )
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: [Palette.accent.opacity(0.28), Palette.accent.opacity(0)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .interpolationMethod(.monotone)
-                LineMark(
-                    x: .value("时间", sample.time),
-                    y: .value("下载", sample.down),
-                    series: .value("系列", "下载")
-                )
-                .foregroundStyle(Palette.accent)
-                .interpolationMethod(.monotone)
-                .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                LineMark(
-                    x: .value("时间", sample.time),
-                    y: .value("上传", sample.up),
-                    series: .value("系列", "上传")
-                )
-                .foregroundStyle(Palette.accent.opacity(0.5))
-                .interpolationMethod(.monotone)
-                .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-            }
-        }
-        .chartXAxis(.hidden)
-        .chartYAxis(.hidden)
-        .chartLegend(.hidden)
-        .chartYScale(domain: 0...(peak * 1.15))
-        .chartPlotStyle { $0.background(Color.clear) }
-        .overlay {
-            if samples.count < 2 {
-                // 刚打开还没攒够点：画一条平的轨道，不让卡片跳高度
-                Capsule()
-                    .fill(Palette.surfaceMuted)
-                    .frame(height: 2)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("最近两分钟的网速曲线")
-        .accessibilityValue(trendText)
-    }
-
-    private var trendText: String {
-        let downs = samples.map(\.down)
-        guard let low = downs.min(), let high = downs.max() else { return "还没有数据" }
-        return "下载在 \(KomariFormat.speed(low)) 到 \(KomariFormat.speed(high)) 之间"
-    }
-}
-
-/// 每台服务器一格：正常绿色，用量偏高橙色，快满或离线红色。一眼看出整组机器的状况。
-private struct FleetStrip: View {
-    var entries: [DashboardModel.Entry]
-
-    var body: some View {
-        HStack(spacing: entries.count > 30 ? 2 : 3) {
-            ForEach(entries) { entry in
-                Capsule()
-                    .fill(color(entry))
-                    .frame(maxWidth: .infinity)
-            }
-        }
-        .motion(Motion.data, value: entries.map { color($0).description })
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(summary)
-    }
-
-    private func peak(_ entry: DashboardModel.Entry) -> Double {
-        guard let status = entry.status else { return 0 }
-        return max((status.cpu ?? 0) / 100, status.ramFraction ?? 0, status.diskFraction ?? 0)
-    }
-
-    private func color(_ entry: DashboardModel.Entry) -> Color {
-        guard entry.isOnline else { return Palette.danger }
-        let value = peak(entry)
-        if value >= 0.9 { return Palette.danger }
-        if value >= 0.7 { return Palette.warning }
-        return Palette.success
-    }
-
-    private var summary: String {
-        let offline = entries.filter { !$0.isOnline }.count
-        let busy = entries.filter { $0.isOnline && peak($0) >= 0.7 }.count
-        let fine = entries.count - offline - busy
-        var parts = ["\(fine) 台正常"]
-        if busy > 0 { parts.append("\(busy) 台用量偏高") }
-        if offline > 0 { parts.append("\(offline) 台离线") }
-        return parts.joined(separator: "，")
     }
 }
 

@@ -113,7 +113,7 @@ struct RootView: View {
     @ViewBuilder
     private var content: some View {
         if let instance = app.selected {
-            ServerListView(model: app.dashboard(for: instance)) {
+            ServerListView(model: app.dashboard(for: instance), onOpen: { path.append($0) }) {
                 reloginInstance = instance
             }
         } else {
