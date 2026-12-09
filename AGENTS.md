@@ -1,0 +1,28 @@
+# komari-ios
+
+Komari 服务器监控的原生 SwiftUI iOS 客户端（iOS 17+）。Claude Code、Codex、Antigravity 都读这份。
+
+## 产品
+
+- 只给自己部署了探针的面板管理员用，没有游客模式。新功能都按“已登录管理员”设计。
+- 添加面板首推扫码：面板装 `plugin/komari-app` 插件，后台“绑定 App”页出二维码，App 扫码领会话。
+- 做界面先读 `~/.claude/skills/ui-design/SKILL.md`；本仓库的 `DESIGN.md` 优先，两者冲突先指出来。改了界面同步更新 `DESIGN.md`。
+
+## 结构
+
+- `project.yml`：XcodeGen 工程。
+- `Packages/KomariKit`：面板接口和数据模型（Swift 包，有单元测试）。
+- `App/`：界面和状态（`@Observable @MainActor`）。
+- 面板接口：JSON-RPC `POST /api/rpc2`（`admin:*` 方法）+ REST（`{status, message, data}`）。拿不准的接口去读 komari / komari-agent 源码核对，别猜。
+
+## 构建只在云端
+
+- 这台服务器跑不了 Xcode 和 Swift，不要在本地编译，也不要装工具链。推分支开 PR，GitHub Actions 的 macOS 机器跑：单元测试 → 模拟器编译 → 截图。只改 `.md` 不触发 CI。
+- 合并到 main 自动打未签名 IPA，发 GitHub Release。Release 一出来就把下载链接发给用户。
+- 截图用演示数据：启动参数 `-demo -demo-screen <页面>`，页面就绪后调 `LaunchOptions.signalReady()`。新页面要在 `LaunchOptions.Screen`、`AdminRoute.demoPath` 登记，并在 `scripts/screenshots.sh` 加一行。用 `gh run download` 取截图来看。
+- mac 机器常排队：任务一步没跑就以 cancelled / abandoned 结束是没分到机器，`gh run rerun <id> --failed`。同一分支推新提交会自动取消旧的那轮。
+
+## 约定
+
+- SwiftTerm 锁在 1.10.1：之后的版本带构建插件，CI 要额外放行。
+- 仓库是公开的：代码、提交、截图里不放面板地址、token、个人邮箱。管理员的 agent token 不显示、不保存、不打日志。
