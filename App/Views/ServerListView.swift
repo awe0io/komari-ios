@@ -430,41 +430,46 @@ struct OverviewCard: View {
                     .padding(.top, 2)
             }
 
-            // 两个大数字：总网速、在线数
-            HStack(alignment: .lastTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(KomariFormat.speed(model.totalUploadSpeed + model.totalDownloadSpeed))
-                        .font(Typo.statValue)
-                        .foregroundStyle(Palette.text)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .liveNumber(model.totalUploadSpeed + model.totalDownloadSpeed)
-                    Text("↑ \(KomariFormat.speed(model.totalUploadSpeed))  ↓ \(KomariFormat.speed(model.totalDownloadSpeed))")
-                        .font(Typo.caption.monospacedDigit())
-                        .foregroundStyle(Palette.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .liveNumber(model.totalUploadSpeed + model.totalDownloadSpeed)
+            // 左边两个大数字（总网速、在线数），右边可以拖着转的地球
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(KomariFormat.speed(model.totalUploadSpeed + model.totalDownloadSpeed))
+                            .font(Typo.statValue)
+                            .foregroundStyle(Palette.text)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .liveNumber(model.totalUploadSpeed + model.totalDownloadSpeed)
+                        Text("↑ \(KomariFormat.speed(model.totalUploadSpeed))  ↓ \(KomariFormat.speed(model.totalDownloadSpeed))")
+                            .font(Typo.caption.monospacedDigit())
+                            .foregroundStyle(Palette.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .liveNumber(model.totalUploadSpeed + model.totalDownloadSpeed)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("总网速")
+                    .accessibilityValue("\(KomariFormat.speed(model.totalUploadSpeed + model.totalDownloadSpeed))，上传 \(KomariFormat.speed(model.totalUploadSpeed))，下载 \(KomariFormat.speed(model.totalDownloadSpeed))")
+                    VStack(alignment: .leading, spacing: 2) {
+                        (Text("\(model.onlineCount)").foregroundStyle(Palette.text)
+                            + Text("/\(model.nodes.count)").foregroundStyle(Palette.secondary))
+                            .font(Typo.statValue)
+                            .lineLimit(1)
+                            .liveNumber(model.onlineCount)
+                        Text("在线")
+                            .font(Typo.caption)
+                            .foregroundStyle(Palette.secondary)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("在线")
+                    .accessibilityValue("\(model.onlineCount) 台，共 \(model.nodes.count) 台")
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("总网速")
-                .accessibilityValue("\(KomariFormat.speed(model.totalUploadSpeed + model.totalDownloadSpeed))，上传 \(KomariFormat.speed(model.totalUploadSpeed))，下载 \(KomariFormat.speed(model.totalDownloadSpeed))")
-                Spacer(minLength: 12)
-                VStack(alignment: .trailing, spacing: 2) {
-                    (Text("\(model.onlineCount)").foregroundStyle(Palette.text)
-                        + Text("/\(model.nodes.count)").foregroundStyle(Palette.secondary))
-                        .font(Typo.statValue)
-                        .lineLimit(1)
-                        .liveNumber(model.onlineCount)
-                    Text("在线")
-                        .font(Typo.caption)
-                        .foregroundStyle(Palette.secondary)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("在线")
-                .accessibilityValue("\(model.onlineCount) 台，共 \(model.nodes.count) 台")
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                GlobeView(markers: globeMarkers)
+                    .frame(width: 156, height: 156)
             }
-            .padding(.top, 16)
+            .padding(.top, 12)
 
             ThroughputSparkline(samples: model.throughput)
                 .frame(height: 56)
@@ -498,6 +503,19 @@ struct OverviewCard: View {
             }
         }
         .padding(.vertical, 8)
+    }
+
+    /// 按国家合并的服务器，地球上一个国家一个标记。
+    private var globeMarkers: [GlobeView.Marker] {
+        var result: [String: GlobeView.Marker] = [:]
+        for entry in model.entries {
+            guard let code = GlobeGeometry.countryCode(entry.node.region) else { continue }
+            var marker = result[code] ?? GlobeView.Marker(code: code, flag: GlobeGeometry.flag(code), online: 0, total: 0)
+            marker.total += 1
+            if entry.isOnline { marker.online += 1 }
+            result[code] = marker
+        }
+        return result.values.sorted { $0.code < $1.code }
     }
 
     private var tone: Color {
