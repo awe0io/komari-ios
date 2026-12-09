@@ -88,6 +88,8 @@ wait_ready() {
 
 shoot() {
   local name=$1 appearance=$2 screen=$3 pid attempt
+  # 只截一部分：SHOTS 是编号列表（如“35 36 37”），PR 上从描述里的“截图：”一行读
+  if [ -n "${SHOTS:-}" ] && ! [[ " $SHOTS " == *" ${name%%-*} "* ]]; then return 0; fi
   for attempt in 1 2 3; do
     pid=$(launch "$appearance" "$screen")
     wait_ready && break
