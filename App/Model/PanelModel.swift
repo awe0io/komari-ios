@@ -130,6 +130,31 @@ final class PanelModel {
         }
     }
 
+    /// 用当前的通知方式发一条自己写的通知（比如“今晚 23 点维护”）。成功返回 true。
+    func sendNotification(title: String, message: String) async -> Bool {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let message = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty || !message.isEmpty else { return false }
+        isSendingTest = true
+        defer { isSendingTest = false }
+        do {
+            if isDemo {
+                try await Task.sleep(for: .seconds(0.6))
+            } else {
+                await notificationQueue?.value
+                try await dashboard.authorizedClient().sendNotification(title: title.isEmpty ? "通知" : title,
+                                                                        message: message)
+            }
+            testSentAt = Date()
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            toast = "通知没发出去：\(AdminModel.message(error))"
+            return false
+        }
+    }
+
     // MARK: - 登录设备
 
     func loadSessions() async {

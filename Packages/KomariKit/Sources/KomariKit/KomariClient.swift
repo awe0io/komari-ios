@@ -255,6 +255,16 @@ public struct KomariClient: Sendable {
         }
     }
 
+    /// 不转换键名的读取：结果里有面板原样保存的键（比如插件设置的 `session_days`），不能改成驼峰。
+    func rpcPlain<T: Decodable>(_ type: T.Type, method: String, params: JSONValue = .object([:])) async throws -> T {
+        let data = try await rpcCall(method: method, params: params)
+        do {
+            return try JSONDecoder().decode(RPCSuccess<T>.self, from: data).result
+        } catch {
+            throw Self.decodingFailure(error, data: data)
+        }
+    }
+
     /// 写操作：成功时面板不返回内容。
     func rpcVoid(method: String, params: JSONValue = .object([:])) async throws {
         _ = try await rpcCall(method: method, params: params)

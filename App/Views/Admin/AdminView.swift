@@ -41,6 +41,9 @@ struct AdminView: View {
                             case .account: AccountView(admin: admin)
                             case .themeMarket: MarketView(system: admin.system, kind: .theme)
                             case .pluginMarket: MarketView(system: admin.system, kind: .plugin)
+                            case .plugin(let short): PluginDetailView(admin: admin, short: short)
+                            case .channel(let id): ChannelSettingsView(admin: admin, channel: id)
+                            case .web(let link): PanelWebView(dashboard: admin.dashboard, link: link)
                             }
                         } else {
                             ContentUnavailableView("还没有添加面板", systemImage: "server.rack")
@@ -89,8 +92,7 @@ struct AdminView: View {
                 Text("添加你的 Komari 面板后，就能在这里管理服务器。")
             } actions: {
                 Button("添加面板") { addingInstance = true }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
+                    .glassButton(prominent: true)
                     .controlSize(.large)
             }
         }
@@ -156,8 +158,13 @@ struct AdminView: View {
                     AdminEntryRow(title: "数据", symbol: "internaldrive", color: Color(uiColor: .systemBrown),
                                   value: admin.system.database?.total.map { KomariFormat.bytes(Double($0)) })
                 }
+                NavigationLink(value: AdminRoute.web(PanelWebLink(url: PanelWeb.admin(instance.url), title: "网页后台"))) {
+                    AdminEntryRow(title: "网页后台", symbol: "safari", color: Color(uiColor: .systemBlue))
+                }
             } header: {
                 Text("面板")
+            } footer: {
+                Text("App 里没有的功能，在网页后台里用，已经登录好了。")
             }
 
             Section {

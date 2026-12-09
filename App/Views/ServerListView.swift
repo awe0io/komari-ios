@@ -76,8 +76,7 @@ struct ServerListView: View {
                         Button("重试") {
                             Task { await model.refresh(full: true) }
                         }
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.capsule)
+                        .glassButton()
                     }
                 }
                 .listRowBackground(Color.clear)
@@ -103,8 +102,7 @@ struct ServerListView: View {
                         Text("换成“全部”就能看到其他服务器。")
                     } actions: {
                         Button("显示全部") { withMotion { filter = .all } }
-                            .buttonStyle(.bordered)
-                            .buttonBorderShape(.capsule)
+                            .glassButton()
                     }
                 }
                 .listRowBackground(Color.clear)

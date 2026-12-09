@@ -70,6 +70,7 @@ struct TerminalScreen: View {
     @State private var state: TerminalConnection.State = .connecting
     @State private var askingCode = false
     @State private var code = ""
+    @Namespace private var glass
 
     private var name: String {
         admin.client(uuid)?.displayName ?? admin.dashboard.node(uuid)?.displayName ?? "终端"
@@ -117,53 +118,58 @@ struct TerminalScreen: View {
             .sensoryFeedback(.success, trigger: state == .ready) { _, ready in ready }
     }
 
-    @ViewBuilder
+    /// 连接状态浮在终端上面：一块液态玻璃，从“正在连接”的小胶囊变形成出错时的卡片，连上就收起。
     private var overlay: some View {
-        switch state {
-        case .connecting:
-            VStack(spacing: 10) {
-                ProgressView()
-                    .tint(.white)
-                Text("正在连接…")
-                    .font(Typo.secondaryBody)
-                    .foregroundStyle(.white.opacity(0.7))
+        GlassCluster(spacing: 20) {
+            ZStack {
+                switch state {
+                case .connecting:
+                    HStack(spacing: 10) {
+                        ProgressView()
+                            .tint(.white)
+                        Text("正在连接…")
+                            .font(Typo.secondaryBody)
+                            .foregroundStyle(.white.opacity(0.85))
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                    .floatingGlass(in: Capsule())
+                    .glassMorphID("terminal-status", in: glass)
+                    .transition(.opacity)
+                case .closed(let message):
+                    VStack(spacing: 14) {
+                        Image(systemName: message == nil ? "terminal" : "exclamationmark.triangle")
+                            .font(.system(size: 28))
+                            .foregroundStyle(.white.opacity(0.7))
+                        Text(message ?? "会话已结束")
+                            .font(Typo.secondaryBody)
+                            .foregroundStyle(.white.opacity(0.85))
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button("重新连接") { Task { await start() } }
+                            .glassButton(prominent: true)
+                    }
+                    .padding(.vertical, 24)
+                    .padding(.horizontal, 28)
+                    .frame(maxWidth: 320)
+                    .floatingGlass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                    .glassMorphID("terminal-status", in: glass)
+                    .transition(.opacity)
+                case .ready:
+                    EmptyView()
+                }
             }
-            .transition(.opacity)
-        case .closed(let message?):
-            VStack(spacing: 14) {
-                Image(systemName: "exclamationmark.triangle")
-                    .font(.system(size: 34))
-                    .foregroundStyle(.white.opacity(0.6))
-                Text(message)
-                    .font(Typo.secondaryBody)
-                    .foregroundStyle(.white.opacity(0.8))
-                    .multilineTextAlignment(.center)
-                Button("重新连接") { Task { await start() } }
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.capsule)
-                    .tint(.white)
-            }
-            .padding(32)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.black.opacity(0.85))
-            .transition(.opacity)
-        case .closed(nil):
-            VStack(spacing: 14) {
-                Text("会话已结束")
-                    .font(Typo.secondaryBody)
-                    .foregroundStyle(.white.opacity(0.8))
-                Button("重新连接") { Task { await start() } }
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.capsule)
-                    .tint(.white)
-            }
-            .padding(.vertical, 20)
-            .padding(.horizontal, 28)
-            .background(Color(white: 0.15), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .transition(.opacity)
-        case .ready:
-            EmptyView()
         }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.opacity(isBlocking ? 0.55 : 0).allowsHitTesting(false))
+        .environment(\.colorScheme, .dark)
+    }
+
+    /// 出错、断开时把后面的终端压暗一点，正在连接时不压。
+    private var isBlocking: Bool {
+        if case .closed = state { return true }
+        return false
     }
 
     private func start() async {
@@ -299,8 +305,7 @@ struct FileBrowserView: View {
                     Text(error)
                 } actions: {
                     Button("重试") { Task { await load() } }
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.capsule)
+                        .glassButton()
                 }
             } else {
                 ProgressView()

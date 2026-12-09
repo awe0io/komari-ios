@@ -24,7 +24,7 @@ public struct LocalizedText: Decodable, Hashable, Sendable {
 
 // MARK: - 通知设置
 
-/// 面板设置里和通知有关的几项。渠道的地址、密钥这些不在 App 里改。
+/// 面板设置里和通知有关的几项。渠道的地址、密钥在各渠道自己的设置表单里（`channelConfiguration`）。
 public struct NotificationSettings: Hashable, Sendable {
     public var enabled = false
     /// 通知渠道的 ID，例如 bark、telegram
@@ -75,10 +75,13 @@ struct RawSettings: Decodable {
 public struct NotificationChannel: Decodable, Identifiable, Hashable, Sendable {
     public var id: String
     public var name: String
+    /// 渠道有地址、密钥这类能在表单里填的设置
+    public var hasSettings: Bool
 
-    public init(id: String, name: String) {
+    public init(id: String, name: String, hasSettings: Bool = false) {
         self.id = id
         self.name = name
+        self.hasSettings = hasSettings
     }
 
     private enum CodingKeys: String, CodingKey { case id, configuration }
@@ -90,6 +93,8 @@ public struct NotificationChannel: Decodable, Identifiable, Hashable, Sendable {
         let configuration = try? c.decodeIfPresent(Configuration.self, forKey: .configuration)
         let text = configuration?.name?.text ?? ""
         name = text.isEmpty ? id : text
+        let declaration = (try? c.decodeIfPresent(ManagedConfigDeclaration.self, forKey: .configuration)) ?? nil
+        hasSettings = declaration?.hasFields ?? false
     }
 }
 

@@ -2,6 +2,16 @@ import Foundation
 
 /// 界面上数字的统一写法。
 public enum KomariFormat {
+    /// 表单里的数字：整数不带小数点，其他最多六位小数、去掉末尾的 0。
+    public static func plainNumber(_ value: Double) -> String {
+        guard value.isFinite else { return "" }
+        if value.rounded() == value, abs(value) < 1e15 { return String(Int64(value)) }
+        var text = String(format: "%.6f", value)
+        while text.hasSuffix("0") { text.removeLast() }
+        if text.hasSuffix(".") { text.removeLast() }
+        return text
+    }
+
     /// 1024 进制，和 Komari 网页端一致：`512 B`、`1.50 KB`、`23.4 MB`、`145 GB`。
     public static func bytes(_ value: Double) -> String {
         guard value.isFinite else { return "–" }

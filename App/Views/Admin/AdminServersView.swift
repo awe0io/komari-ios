@@ -22,6 +22,10 @@ enum AdminRoute: Hashable {
     case account
     case themeMarket
     case pluginMarket
+    case plugin(String)
+    case channel(String)
+    /// 面板自己的网页：网页后台、插件自带的页面
+    case web(PanelWebLink)
 
     /// 演示模式截图时一打开后台就停在这些页面。
     static var demoPath: [AdminRoute] {
@@ -45,6 +49,8 @@ enum AdminRoute: Hashable {
         case .adminAccount: return [.account]
         case .adminThemeMarket: return [.site, .themeMarket]
         case .adminPluginMarket: return [.plugins, .pluginMarket]
+        case .adminPlugin: return [.plugins, .plugin("tg-bot")]
+        case .adminChannel: return [.notifications, .channel("bark")]
         default: return []
         }
     }
@@ -228,8 +234,7 @@ struct AdminLoadFailed: View {
                  : AdminModel.message(error))
         } actions: {
             Button("重试", action: retry)
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
+                .glassButton()
         }
     }
 }
