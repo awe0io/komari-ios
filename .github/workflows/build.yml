@@ -70,8 +70,11 @@ jobs:
 
       - name: 生成 Xcode 工程
         run: |
-          brew install xcodegen
-          xcodegen generate
+          # 直接下官方发布包，不走 brew：mac 机器上 brew 时不时报“沙盒里检查不了文件”
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen.zip" \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.46.0/xcodegen.zip
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
 
       - name: 编译（模拟器）
         run: |
