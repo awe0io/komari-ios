@@ -78,8 +78,9 @@ struct SettingsView: View {
             .toolbarTitleDisplayMode(.inlineLarge)
             .navigationDestination(item: $editing) { id in
                 InstanceEditorView(mode: .edit(id), allowsDelete: true)
-                    .toolbar(.hidden, for: .tabBar)
+                    .secondaryPage()
             }
+            .tabBar(hiddenWhen: editing != nil)
             .sheet(isPresented: $adding) {
                 NavigationStack {
                     InstanceEditorView(mode: .add)

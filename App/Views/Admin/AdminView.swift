@@ -36,8 +36,9 @@ struct AdminView: View {
                             ContentUnavailableView("还没有添加面板", systemImage: "server.rack")
                         }
                     }
-                    .toolbar(.hidden, for: .tabBar)
+                    .secondaryPage()
                 }
+                .tabBar(hiddenWhen: !path.isEmpty)
         }
         .task(id: app.selected?.id) {
             guard let admin else { return }
