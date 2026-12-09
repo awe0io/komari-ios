@@ -19,15 +19,6 @@ final class DashboardModel {
     private(set) var error: KomariError?
     /// 账号密码方式下自动登录失败的原因（比如需要两步验证码）。
     private(set) var authIssue: KomariError?
-    /// 最近一段时间的总网速，首页概览画实时曲线用。只存在内存里，最多 60 个点。
-    private(set) var throughput: [ThroughputSample] = []
-
-    struct ThroughputSample: Identifiable, Hashable {
-        var time: Date
-        var up: Double
-        var down: Double
-        var id: Date { time }
-    }
 
     /// 节点信息变化不频繁，隔一阵子才完整拉一次。
     @ObservationIgnored private var lastFullRefresh = Date.distantPast
@@ -37,15 +28,8 @@ final class DashboardModel {
     init(instance: Instance, isDemo: Bool = false) {
         self.instance = instance
         self.isDemo = isDemo
-        // 演示数据不用等轮询，截图时页面一打开就有内容；曲线先补上过去两分钟
-        if isDemo {
-            let now = Date()
-            for step in stride(from: 40, to: 0, by: -1) {
-                let time = now.addingTimeInterval(-Double(step) * 3)
-                recordThroughput(DemoData.statuses(at: time), at: time)
-            }
-            applyDemo()
-        }
+        // 演示数据不用等轮询，截图时页面一打开就有内容
+        if isDemo { applyDemo() }
     }
 
     // MARK: - 配置
@@ -73,7 +57,6 @@ final class DashboardModel {
         hasLoaded = false
         error = nil
         authIssue = nil
-        throughput = []
     }
 
     var title: String {
@@ -141,7 +124,6 @@ final class DashboardModel {
                 }
             }
             lastUpdated = Date()
-            recordThroughput(statuses, at: Date())
             error = nil
             hasLoaded = true
         } catch is CancellationError {
@@ -202,20 +184,8 @@ final class DashboardModel {
         settings = DemoData.settings
         version = DemoData.version
         lastUpdated = Date()
-        recordThroughput(statuses, at: Date())
         hasLoaded = true
         error = nil
-    }
-
-    private func recordThroughput(_ statuses: [String: NodeStatus], at time: Date) {
-        let online = statuses.values.filter(\.isOnline)
-        let sample = ThroughputSample(
-            time: time,
-            up: online.reduce(0) { $0 + ($1.netOut ?? 0) },
-            down: online.reduce(0) { $0 + ($1.netIn ?? 0) }
-        )
-        throughput.append(sample)
-        if throughput.count > 60 { throughput.removeFirst(throughput.count - 60) }
     }
 
     // MARK: - 给界面用的整理
