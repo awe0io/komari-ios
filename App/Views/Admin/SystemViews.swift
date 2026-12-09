@@ -78,10 +78,13 @@ struct SiteSettingsView: View {
                         }
                         .buttonStyle(.plain)
                     }
+                    NavigationLink(value: AdminRoute.themeMarket) {
+                        Label("主题市场", systemImage: "bag")
+                    }
                 } header: {
                     Text("主题")
                 } footer: {
-                    Text("访客看到的面板外观。安装新主题和主题的详细设置在网页后台。")
+                    Text("访客看到的面板外观。主题的详细设置在网页后台。")
                 }
             }
 
@@ -237,7 +240,7 @@ struct PluginsView: View {
         List {
             if system.plugins.isEmpty {
                 ContentUnavailableView("还没有安装插件", systemImage: "puzzlepiece.extension",
-                                       description: Text("在网页后台的插件市场里安装。"))
+                                       description: Text("在下面的插件市场里安装。"))
                     .listRowBackground(Color.clear)
             } else {
                 Section {
@@ -260,7 +263,13 @@ struct PluginsView: View {
                         }
                     }
                 } footer: {
-                    Text("插件运行在面板上，能加页面、通知渠道等功能。左滑看日志或删除；安装新插件在网页后台。")
+                    Text("插件运行在面板上，能加页面、通知渠道等功能。左滑看日志或删除。")
+                }
+            }
+
+            Section {
+                NavigationLink(value: AdminRoute.pluginMarket) {
+                    Label("插件市场", systemImage: "bag")
                 }
             }
         }
@@ -365,6 +374,7 @@ struct DataManagementView: View {
     let system: SystemModel
 
     @State private var clearing: SystemModel.RecordScope?
+    @State private var backup: SharedFile?
 
     var body: some View {
         List {
@@ -396,6 +406,27 @@ struct DataManagementView: View {
                 }
             } header: {
                 Text("占用空间")
+            }
+
+            Section {
+                Button {
+                    Task {
+                        if let url = await system.downloadBackup() {
+                            backup = SharedFile(url: url)
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Label("下载备份", systemImage: "arrow.down.doc")
+                        Spacer()
+                        if system.isBackingUp { ProgressView() }
+                    }
+                }
+                .disabled(system.isBackingUp)
+            } header: {
+                Text("备份")
+            } footer: {
+                Text("把面板的数据和设置打成一个压缩包，可以存到“文件”或发给别的设备。恢复在网页后台。")
             }
 
             Section {
@@ -439,6 +470,10 @@ struct DataManagementView: View {
             Text("所有服务器的历史图表都会从头开始记录。")
         }
         .systemToast(system)
+        .sheet(item: $backup) { file in
+            ShareSheet(url: file.url)
+                .presentationDetents([.medium, .large])
+        }
         .onAppear { if system.isDemo { LaunchOptions.signalReady() } }
     }
 

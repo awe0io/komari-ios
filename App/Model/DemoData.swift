@@ -384,4 +384,50 @@ enum DemoData {
         }
         return out
     }
+
+    // MARK: - 市场、文件
+
+    static let themeMarket = [
+        MarketItem(short: "PurCarte", name: "PurCarte", description: "毛玻璃卡片风格，支持自定义背景。",
+                   author: "Montia37", version: "1.2.0", sourceName: "官方"),
+        MarketItem(short: "kodama", name: "Kodama", description: "简洁的列表布局，适合服务器多的面板。",
+                   author: "kodama", version: "0.4.1", sourceName: "官方"),
+        MarketItem(short: "mochi", name: "Mochi", description: "圆润的大卡片和柔和配色。",
+                   author: "mochi-dev", version: "2.0.3", sourceName: "官方"),
+        MarketItem(short: "terminal", name: "Terminal", description: "黑底绿字，复古终端风格。",
+                   author: "retro", version: "0.9.0", sourceName: "官方"),
+    ]
+
+    static let pluginMarket = [
+        MarketItem(short: "komari-app", name: "Komari App 扫码绑定", description: "用 Komari iOS App 扫码添加面板。",
+                   author: "awe0io", version: "1.0.0", sourceName: "官方"),
+        MarketItem(short: "tg-bot", name: "Telegram 机器人", description: "在 Telegram 里查看服务器状态。",
+                   author: "komari", version: "0.3.2", sourceName: "官方"),
+        MarketItem(short: "cf-ddns", name: "Cloudflare DDNS", description: "IP 变了自动更新 DNS 记录。",
+                   author: "someone", version: "0.1.0", sourceName: "官方"),
+        MarketItem(short: "uptime-badge", name: "状态徽章", description: "生成可以贴在 README 里的在线状态徽章。",
+                   author: "badges", version: "1.1.0", sourceName: "官方"),
+        MarketItem(short: "discord", name: "Discord 通知", description: "把离线、到期提醒发到 Discord 频道。",
+                   author: "notify", version: "0.6.0", sourceName: "官方"),
+    ]
+
+    static func files(at path: String) -> [RemoteFile] {
+        let now = Date()
+        func dir(_ name: String, days: Double) -> RemoteFile {
+            RemoteFile(name: name, path: RemoteFile.join(path, name), isDir: true, size: 4096,
+                       mode: "drwxr-xr-x", owner: "root", modifiedAt: now.addingTimeInterval(-days * 86_400))
+        }
+        func file(_ name: String, size: Int64, days: Double) -> RemoteFile {
+            RemoteFile(name: name, path: RemoteFile.join(path, name), isDir: false, size: size,
+                       mode: "-rw-r--r--", owner: "root", modifiedAt: now.addingTimeInterval(-days * 86_400))
+        }
+        if path == "/" {
+            return [dir("etc", days: 1), dir("home", days: 40), dir("opt", days: 12), dir("root", days: 0.1),
+                    dir("srv", days: 30), dir("usr", days: 41), dir("var", days: 0.02)]
+        }
+        return [dir(".ssh", days: 90), dir("backups", days: 2), dir("komari", days: 7),
+                file(".bashrc", size: 3_771, days: 200), file("docker-compose.yml", size: 1_284, days: 6),
+                file("install.sh", size: 9_832, days: 41), file("nginx.conf", size: 2_410, days: 3),
+                file("notes.md", size: 612, days: 0.3)]
+    }
 }

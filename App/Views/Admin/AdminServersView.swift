@@ -16,6 +16,12 @@ enum AdminRoute: Hashable {
     case plugins
     case data
     case traffic(String)
+    case remote(RemoteTool)
+    case terminal(String)
+    case files(String)
+    case account
+    case themeMarket
+    case pluginMarket
 
     /// 演示模式截图时一打开后台就停在这些页面。
     static var demoPath: [AdminRoute] {
@@ -34,6 +40,11 @@ enum AdminRoute: Hashable {
         case .adminPlugins: return [.plugins]
         case .adminData: return [.data]
         case .adminTraffic: return [.servers, .server("demo-hongkong"), .traffic("demo-hongkong")]
+        case .adminTerminal: return [.remote(.terminal), .terminal("demo-hongkong")]
+        case .adminFiles: return [.remote(.files), .files("demo-hongkong")]
+        case .adminAccount: return [.account]
+        case .adminThemeMarket: return [.site, .themeMarket]
+        case .adminPluginMarket: return [.plugins, .pluginMarket]
         default: return []
         }
     }

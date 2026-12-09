@@ -226,8 +226,26 @@ public struct VersionInfo: Codable, Hashable, Sendable {
 public struct Me: Codable, Hashable, Sendable {
     public var loggedIn: Bool?
     public var username: String?
+    /// 账号的 uuid，改账号密码时要用
+    public var uuid: String?
+    /// 开了两步验证
+    public var twoFactorEnabled: Bool?
+
+    public init(loggedIn: Bool? = nil, username: String? = nil, uuid: String? = nil, twoFactorEnabled: Bool? = nil) {
+        self.loggedIn = loggedIn
+        self.username = username
+        self.uuid = uuid
+        self.twoFactorEnabled = twoFactorEnabled
+    }
 
     public var isLoggedIn: Bool { loggedIn ?? false }
+    public var hasTwoFactor: Bool { twoFactorEnabled ?? false }
+
+    // 解码器会把 2fa_enabled 转成 2faEnabled
+    private enum CodingKeys: String, CodingKey {
+        case loggedIn, username, uuid
+        case twoFactorEnabled = "2faEnabled"
+    }
 }
 
 // MARK: - 公开构造（App 的演示数据和预览要用）

@@ -162,3 +162,8 @@ shoot 31-admin-plugins-light light admin-plugins
 shoot 32-admin-data-light light admin-data
 shoot 33-admin-traffic-light light admin-traffic
 shoot 34-admin-traffic-dark dark admin-traffic
+shoot 35-admin-terminal-dark dark admin-terminal
+shoot 36-admin-files-light light admin-files
+shoot 37-admin-account-light light admin-account
+shoot 38-admin-theme-market-light light admin-theme-market
+shoot 39-admin-plugin-market-light light admin-plugin-market

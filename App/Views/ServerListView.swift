@@ -11,6 +11,8 @@ struct ServerListView: View {
     @State private var query = ""
     @State private var styling: DashboardModel.Entry?
     @State private var execTarget: DashboardModel.Entry?
+    @State private var terminalTarget: DashboardModel.Entry?
+    @State private var filesTarget: DashboardModel.Entry?
     @State private var editing: DashboardModel.Entry?
     @AppStorage("home.sort") private var sort: HomeSort = .panel
     @AppStorage("home.filter") private var filter: HomeFilter = .all
@@ -122,11 +124,11 @@ struct ServerListView: View {
                                     }
                                     .tint(Color(uiColor: .systemBlue))
                                     Button {
-                                        execTarget = entry
+                                        terminalTarget = entry
                                     } label: {
-                                        Label("命令", systemImage: "apple.terminal")
+                                        Label("终端", systemImage: "terminal")
                                     }
-                                    .tint(Color(uiColor: .systemGray))
+                                    .tint(Color(uiColor: .darkGray))
                                 }
                         } header: {
                             if groups.count > 1, index == 0 {
@@ -202,6 +204,20 @@ struct ServerListView: View {
             }
             .task { await admin.loadIfNeeded() }
         }
+        .fullScreenCover(item: $terminalTarget) { entry in
+            NavigationStack {
+                TerminalScreen(admin: app.admin(for: model.instance), uuid: entry.id) {
+                    terminalTarget = nil
+                }
+            }
+        }
+        .sheet(item: $filesTarget) { entry in
+            let admin = app.admin(for: model.instance)
+            NavigationStack {
+                FileBrowserView(admin: admin, uuid: entry.id)
+            }
+            .task { await admin.loadIfNeeded() }
+        }
         .sheet(item: $editing) { entry in
             let admin = app.admin(for: model.instance)
             NavigationStack {
@@ -244,6 +260,18 @@ extension ServerListView {
             }
         }
         Section {
+            Button {
+                terminalTarget = entry
+            } label: {
+                Label("终端", systemImage: "terminal")
+            }
+            .disabled(!entry.isOnline)
+            Button {
+                filesTarget = entry
+            } label: {
+                Label("文件", systemImage: "folder")
+            }
+            .disabled(!entry.isOnline)
             Button {
                 execTarget = entry
             } label: {

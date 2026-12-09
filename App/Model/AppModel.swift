@@ -228,6 +228,11 @@ struct LaunchOptions {
         case adminPlugins = "admin-plugins"
         case adminData = "admin-data"
         case adminTraffic = "admin-traffic"
+        case adminTerminal = "admin-terminal"
+        case adminFiles = "admin-files"
+        case adminAccount = "admin-account"
+        case adminThemeMarket = "admin-theme-market"
+        case adminPluginMarket = "admin-plugin-market"
     }
 
     var isDemo: Bool
@@ -252,7 +257,8 @@ struct LaunchOptions {
     var opensAdmin: Bool {
         isDemo && [.admin, .adminServers, .adminServer, .adminServerBottom, .adminPing, .adminPingTask,
                     .adminExec, .adminNotify, .adminSessions, .adminLogs, .adminSite, .adminPlugins, .adminData,
-                    .adminTraffic].contains(screen)
+                    .adminTraffic, .adminTerminal, .adminFiles, .adminAccount, .adminThemeMarket,
+                    .adminPluginMarket].contains(screen)
     }
 
     /// 演示模式下一启动就停在“设置”标签。
@@ -262,7 +268,7 @@ struct LaunchOptions {
 
     /// 这些页面准备好以后自己写就绪标记（要等滚动或模拟操作完成），其他页面由根视图统一写。
     var signalsReadyItself: Bool {
-        opensDetail || (isDemo && [.adminAdd, .adminServerBottom, .pair].contains(screen))
+        opensDetail || (isDemo && [.adminAdd, .adminServerBottom, .pair, .adminTerminal].contains(screen))
     }
 
     /// 演示页面准备好了（该滚动的也滚完了），写个标记文件，截图脚本看到它再截图。
