@@ -38,7 +38,9 @@ public struct KomariClient: Sendable {
         configuration.httpCookieStorage = nil
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        configuration.waitsForConnectivity = false
+        #if !canImport(FoundationNetworking)
+        configuration.waitsForConnectivity = false  // Linux 上是只读的
+        #endif
         return URLSession(configuration: configuration)
     }()
 
