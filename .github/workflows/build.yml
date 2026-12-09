@@ -1,6 +1,6 @@
 name: Build
 
-# macOS 构建机排队久、开机慢，所以测试、编译、打包、截图放在一个任务里，改文档不触发。
+# macOS 构建机排队久、开机慢，所以编译、打包、截图、测试放在一个任务里，改文档不触发。
 on:
   push:
     branches: [main]
@@ -26,8 +26,13 @@ jobs:
   build:
     name: 测试、编译、打包、截图
     # arm64 的 macOS 构建机经常排不上队（GitHub 提示容量紧张），用 Intel 版，软件环境相同
-    runs-on: macos-26-intel
-    timeout-minutes: 40
+    # 想换机器（比如 arm64 不排队了）在仓库变量里设 MAC_RUNNER，不用改这里
+    runs-on: ${{ vars.MAC_RUNNER || 'macos-26-intel' }}
+    timeout-minutes: 60
+    env:
+      # brew 每次自动 update 要一两分钟
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
     steps:
       - uses: actions/checkout@v4
 
@@ -53,14 +58,16 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - name: 后台启动模拟器
-        # 模拟器开机很慢（慢的时候十几分钟），一开始就放到后台开，和测试、编译同时进行
-        run: scripts/screenshots.sh boot
+        # 模拟器开机很慢（慢的时候十几分钟），一开始就放到后台开，和编译同时进行。
+        # 第一次查模拟器列表也要等好几分钟，所以整个脚本都放后台
+        run: nohup scripts/screenshots.sh boot > sim-boot.log 2>&1 &
 
-      - name: KomariKit 单元测试
-        working-directory: Packages/KomariKit
-        run: |
-          set -o pipefail
-          swift test 2>&1 | tee ../../kit-tests.log
+      - name: 恢复 Swift 包缓存
+        uses: actions/cache@v4
+        with:
+          path: build/spm
+          key: spm-${{ hashFiles('project.yml') }}
+          restore-keys: spm-
 
       - name: 生成 Xcode 工程
         run: |
@@ -72,8 +79,9 @@ jobs:
           set -o pipefail
           xcodebuild -project Komari.xcodeproj -scheme Komari -configuration Debug \
             -destination "generic/platform=iOS Simulator" \
-            -derivedDataPath build/sim \
+            -derivedDataPath build/sim -clonedSourcePackagesDirPath build/spm \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build-sim.log | xcbeautify --renderer github-actions
 
       - name: 打包未签名的 IPA
@@ -83,7 +91,8 @@ jobs:
           set -o pipefail
           xcodebuild -project Komari.xcodeproj -scheme Komari -configuration Release \
             -destination "generic/platform=iOS" \
-            -archivePath build/Komari.xcarchive \
+            -archivePath build/Komari.xcarchive -clonedSourcePackagesDirPath build/spm \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             archive 2>&1 | tee build-device.log | xcbeautify --renderer github-actions
@@ -117,10 +126,26 @@ jobs:
 
       - name: 截图（演示数据）
         # 构建机偶尔慢得反常（模拟器开机十几分钟），截图单独限时，不影响前面已经上传的 IPA；页面多了，给 25 分钟
+        # PR 上只截描述里“截图：35 36 37”这一行点名的页面（慢的时候一张要一分多钟），没写就全截
         timeout-minutes: 25
-        run: scripts/screenshots.sh
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            SHOTS=$(printf '%s\n' "$PR_BODY" | sed -nE 's/^截图[:：] *//p' | head -1 | tr -cs '0-9' ' ')
+            export SHOTS
+            echo "这次只截：${SHOTS:-全部}"
+          fi
+          scripts/screenshots.sh
         env:
           DIAGNOSE: ${{ inputs.diagnose && '1' || '0' }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+
+      - name: KomariKit 单元测试
+        # 慢的构建机上要二十多分钟：PR 上不跑，main 上放到发版、截图之后跑，不耽误出安装包
+        if: github.event_name != 'pull_request'
+        working-directory: Packages/KomariKit
+        run: |
+          set -o pipefail
+          swift test 2>&1 | tee ../../kit-tests.log
 
       - name: 上传日志
         if: always()

@@ -84,6 +84,22 @@ struct ServerEditorView: View {
         Form {
             if !client.hasReported {
                 installSection(waiting: true)
+            } else {
+                // 远程管理：终端和文件
+                Section {
+                    NavigationLink {
+                        TerminalScreen(admin: admin, uuid: uuid)
+                            .secondaryPage()
+                    } label: {
+                        Label("终端", systemImage: "terminal")
+                    }
+                    NavigationLink {
+                        FileBrowserView(admin: admin, uuid: uuid)
+                            .secondaryPage()
+                    } label: {
+                        Label("文件", systemImage: "folder")
+                    }
+                }
             }
 
             Section {

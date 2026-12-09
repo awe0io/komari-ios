@@ -88,6 +88,8 @@ wait_ready() {
 
 shoot() {
   local name=$1 appearance=$2 screen=$3 pid attempt
+  # 只截一部分：SHOTS 是编号列表（如“35 36 37”），PR 上从描述里的“截图：”一行读
+  if [ -n "${SHOTS:-}" ] && ! [[ " $SHOTS " == *" ${name%%-*} "* ]]; then return 0; fi
   for attempt in 1 2 3; do
     pid=$(launch "$appearance" "$screen")
     wait_ready && break
@@ -162,3 +164,8 @@ shoot 31-admin-plugins-light light admin-plugins
 shoot 32-admin-data-light light admin-data
 shoot 33-admin-traffic-light light admin-traffic
 shoot 34-admin-traffic-dark dark admin-traffic
+shoot 35-admin-terminal-dark dark admin-terminal
+shoot 36-admin-files-light light admin-files
+shoot 37-admin-account-light light admin-account
+shoot 38-admin-theme-market-light light admin-theme-market
+shoot 39-admin-plugin-market-light light admin-plugin-market

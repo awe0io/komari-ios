@@ -34,6 +34,19 @@ final class SystemModel {
     private(set) var traffic: [String: ClientTraffic] = [:]
     private(set) var trafficErrors: [String: KomariError] = [:]
 
+    // 账号
+    private(set) var me: Me?
+    private(set) var meError: KomariError?
+
+    // 市场
+    private(set) var themeMarket: [MarketItem]?
+    private(set) var pluginMarket: [MarketItem]?
+    private(set) var marketError: KomariError?
+    private(set) var installing: Set<String> = []
+
+    // 备份
+    private(set) var isBackingUp = false
+
     @ObservationIgnored private var siteQueue: Task<Void, Never>?
 
     init(dashboard: DashboardModel) {
@@ -274,6 +287,148 @@ final class SystemModel {
             await loadTraffic(uuid)
         } catch {
             toast = "没能重置流量：\(AdminModel.message(error))"
+        }
+    }
+
+    // MARK: - 账号
+
+    func loadMe() async {
+        if isDemo {
+            me = Me(loggedIn: true, username: "admin", uuid: "demo", twoFactorEnabled: false)
+            return
+        }
+        do {
+            me = try await dashboard.authorizedClient().me()
+            meError = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            meError = (error as? KomariError) ?? .transport(error.localizedDescription)
+        }
+    }
+
+    enum AccountOutcome {
+        case done
+        case needsCode
+        case failed(String)
+    }
+
+    /// 改用户名或密码。成功后由调用方更新本机保存的账号。
+    func updateAccount(username: String? = nil, password: String? = nil, code: String? = nil) async -> AccountOutcome {
+        if isDemo {
+            try? await Task.sleep(for: .seconds(0.6))
+            if let username { me?.username = username }
+            return .done
+        }
+        guard let uuid = me?.uuid, !uuid.isEmpty else {
+            return .failed("取不到当前账号。用 API Key 登录时不能改账号密码，请改用账号密码或扫码登录。")
+        }
+        do {
+            try await dashboard.authorizedClient().updateAccount(uuid: uuid, username: username, password: password, twoFactorCode: code)
+            if let username { me?.username = username }
+            return .done
+        } catch let error as KomariError {
+            if case .twoFactorRequired = error { return .needsCode }
+            return .failed(AdminModel.message(error))
+        } catch {
+            return .failed(AdminModel.message(error))
+        }
+    }
+
+    // MARK: - 市场
+
+    enum MarketKind {
+        case theme
+        case plugin
+    }
+
+    func market(_ kind: MarketKind) -> [MarketItem]? {
+        kind == .theme ? themeMarket : pluginMarket
+    }
+
+    func isInstalled(_ item: MarketItem, kind: MarketKind) -> Bool {
+        switch kind {
+        case .theme: themes.contains { $0.short == item.short }
+        case .plugin: plugins.contains { $0.short == item.short }
+        }
+    }
+
+    func loadMarket(_ kind: MarketKind, refresh: Bool = false) async {
+        if isDemo {
+            themeMarket = DemoData.themeMarket
+            pluginMarket = DemoData.pluginMarket
+            return
+        }
+        do {
+            let api = await dashboard.authorizedClient()
+            switch kind {
+            case .theme:
+                async let catalog = api.themeMarket(refresh: refresh)
+                async let installed: Void = loadSite()
+                themeMarket = try await catalog
+                _ = await installed
+            case .plugin:
+                async let catalog = api.pluginMarket(refresh: refresh)
+                async let installed: Void = loadPlugins()
+                pluginMarket = try await catalog
+                _ = await installed
+            }
+            marketError = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            marketError = (error as? KomariError) ?? .transport(error.localizedDescription)
+        }
+    }
+
+    func install(_ item: MarketItem, kind: MarketKind) async {
+        installing.insert(item.id)
+        defer { installing.remove(item.id) }
+        do {
+            if isDemo {
+                try await Task.sleep(for: .seconds(1))
+                switch kind {
+                case .theme: themes.append(PanelTheme(short: item.short, name: item.displayName, version: item.version))
+                case .plugin: plugins.append(PanelPlugin(short: item.short, name: item.displayName, version: item.version,
+                                                         enabled: false, running: false))
+                }
+                return
+            }
+            let api = await dashboard.authorizedClient()
+            switch kind {
+            case .theme:
+                try await api.installTheme(item)
+                await loadSite()
+            case .plugin:
+                try await api.installPlugin(item)
+                await loadPlugins()
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            toast = "没能安装“\(item.displayName)”：\(AdminModel.message(error))"
+        }
+    }
+
+    // MARK: - 备份
+
+    /// 下载面板备份到本机临时目录，返回路径。失败时给顶部提示。
+    func downloadBackup() async -> URL? {
+        isBackingUp = true
+        defer { isBackingUp = false }
+        do {
+            if isDemo {
+                try await Task.sleep(for: .seconds(0.8))
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("komari-backup-demo.zip")
+                try Data("demo".utf8).write(to: url)
+                return url
+            }
+            return try await dashboard.authorizedClient().downloadBackup()
+        } catch is CancellationError {
+            return nil
+        } catch {
+            toast = "没能下载备份：\(AdminModel.message(error))"
+            return nil
         }
     }
 

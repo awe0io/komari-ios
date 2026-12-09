@@ -35,6 +35,12 @@ struct AdminView: View {
                             case .plugins: PluginsView(system: admin.system)
                             case .data: DataManagementView(system: admin.system)
                             case .traffic(let uuid): TrafficCycleView(system: admin.system, uuid: uuid)
+                            case .remote(let tool): RemoteServerPicker(admin: admin, tool: tool)
+                            case .terminal(let uuid): TerminalScreen(admin: admin, uuid: uuid)
+                            case .files(let uuid): FileBrowserView(admin: admin, uuid: uuid)
+                            case .account: AccountView(admin: admin)
+                            case .themeMarket: MarketView(system: admin.system, kind: .theme)
+                            case .pluginMarket: MarketView(system: admin.system, kind: .plugin)
                             }
                         } else {
                             ContentUnavailableView("还没有添加面板", systemImage: "server.rack")
@@ -52,7 +58,8 @@ struct AdminView: View {
             async let site: Void = admin.system.loadSite()
             async let plugins: Void = admin.system.loadPlugins()
             async let database: Void = admin.system.loadDatabase()
-            _ = await (clients, notification, sessions, site, plugins, database)
+            async let me: Void = admin.system.loadMe()
+            _ = await (clients, notification, sessions, site, plugins, database, me)
         }
         .onChange(of: app.selected?.id) {
             path = []
@@ -116,6 +123,12 @@ struct AdminView: View {
             }
 
             Section {
+                NavigationLink(value: AdminRoute.remote(.terminal)) {
+                    AdminEntryRow(title: "终端", symbol: "terminal", color: Color(uiColor: .darkGray))
+                }
+                NavigationLink(value: AdminRoute.remote(.files)) {
+                    AdminEntryRow(title: "文件", symbol: "folder", color: Color(uiColor: .systemCyan))
+                }
                 NavigationLink(value: AdminRoute.exec) {
                     AdminEntryRow(title: "执行命令", symbol: "apple.terminal", color: Color(uiColor: .systemGray))
                 }
@@ -134,6 +147,10 @@ struct AdminView: View {
                 NavigationLink(value: AdminRoute.site) {
                     AdminEntryRow(title: "站点和主题", symbol: "globe", color: Color(uiColor: .systemTeal),
                                   value: admin.system.currentThemeName)
+                }
+                NavigationLink(value: AdminRoute.account) {
+                    AdminEntryRow(title: "账号", symbol: "person.crop.circle", color: Color(uiColor: .systemPink),
+                                  value: admin.system.me?.username)
                 }
                 NavigationLink(value: AdminRoute.data) {
                     AdminEntryRow(title: "数据", symbol: "internaldrive", color: Color(uiColor: .systemBrown),
