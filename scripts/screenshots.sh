@@ -139,6 +139,7 @@ shoot 4-detail-charts-light light detail-charts
 shoot 5-detail-bottom-light light detail-bottom
 shoot 6-detail-charts-dark dark detail-charts
 shoot 7-settings-light light settings
+shoot 40-settings-dark dark settings
 shoot 8-add-light light add
 shoot 9-empty-light light empty
 shoot 24-pair-light light pair
