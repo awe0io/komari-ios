@@ -13,32 +13,45 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                if let current = app.selected {
-                    Section {
-                        Button { editing = current.id } label: {
-                            CurrentPanelCard(instance: current, dashboard: app.dashboard(for: current))
+                // 面板：一行一个，点一下编辑；切换和删除在左滑、长按里（首页点标题也能切换）
+                Section {
+                    ForEach(app.instances) { instance in
+                        let isCurrent = instance.id == app.selected?.id
+                        Button { editing = instance.id } label: {
+                            PanelRow(instance: instance, current: isCurrent ? app.dashboard(for: instance) : nil)
                         }
                         .buttonStyle(.plain)
-                        .swipeActions { deleteButton(current) }
+                        .accessibilityValue(isCurrent ? "当前面板" : "")
+                        .accessibilityHint("编辑面板")
+                        .swipeActions {
+                            deleteButton(instance)
+                            if !isCurrent {
+                                Button("切换") { select(instance) }
+                                    .tint(Palette.accent)
+                            }
+                        }
+                        .contextMenu {
+                            if !isCurrent {
+                                Button("切换到这个面板", systemImage: "checkmark.circle") { select(instance) }
+                            }
+                            Button("编辑", systemImage: "pencil") { editing = instance.id }
+                            Button("删除", systemImage: "trash", role: .destructive) {
+                                withMotion(Motion.standard) { app.remove(instance.id) }
+                            }
+                        }
                     }
                 }
 
-                panelsSection
-
-                Section("显示") {
-                    Picker(selection: $interval) {
+                Section {
+                    Picker("刷新间隔", selection: $interval) {
                         ForEach(RefreshInterval.options, id: \.self) { seconds in
                             Text(RefreshInterval.title(seconds)).tag(seconds)
                         }
-                    } label: {
-                        IconLabel("刷新间隔", symbol: "arrow.clockwise", color: Color(uiColor: .systemTeal))
                     }
-                    Picker(selection: $appearance) {
+                    Picker("外观", selection: $appearance) {
                         ForEach(Appearance.allCases) { option in
                             Text(option.title).tag(option)
                         }
-                    } label: {
-                        IconLabel("外观", symbol: "circle.lefthalf.filled", color: Color(uiColor: .systemIndigo))
                     }
                 }
                 .pickerStyle(.menu)
@@ -46,17 +59,19 @@ struct SettingsView: View {
                 .tint(Palette.secondary)
 
                 Section {
-                    LinkRow(title: "Komari 项目主页", symbol: "globe", color: Color(uiColor: .systemGray),
-                            url: URL(string: "https://github.com/komari-monitor/komari")!)
-                    LinkRow(title: "反馈问题", symbol: "exclamationmark.bubble", color: Color(uiColor: .systemOrange),
-                            url: URL(string: "https://github.com/awe0io/komari-ios/issues")!)
-                } header: {
-                    Text("关于")
-                } footer: {
-                    Text("Komari for iOS \(appVersion)")
+                    LabeledContent("版本", value: appVersion)
                         .monospacedDigit()
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 20)
+                    Link(destination: URL(string: "https://github.com/komari-monitor/komari")!) {
+                        HStack {
+                            Text("Komari 项目主页")
+                                .foregroundStyle(Palette.text)
+                            Spacer()
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Palette.tertiary)
+                                .accessibilityHidden(true)
+                        }
+                    }
                 }
             }
             .listStyle(.insetGrouped)
@@ -64,6 +79,15 @@ struct SettingsView: View {
             .contentMargins(.top, 8, for: .scrollContent)
             .navigationTitle("设置")
             .toolbarTitleDisplayMode(.inlineLarge)
+            .toolbar {
+                // 系统工具栏按钮，iOS 26 下自动是液态玻璃
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { adding = true } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel("添加面板")
+                }
+            }
             .navigationDestination(item: $editing) { id in
                 InstanceEditorView(mode: .edit(id), allowsDelete: true)
                     .secondaryPage()
@@ -85,45 +109,8 @@ struct SettingsView: View {
         }
     }
 
-    /// 其他面板（点一下切换）+ 添加面板。
-    @ViewBuilder
-    private var panelsSection: some View {
-        let others = app.instances.filter { $0.id != app.selected?.id }
-        Section {
-            ForEach(others) { instance in
-                Button {
-                    withMotion(Motion.standard) { app.select(instance.id) }
-                } label: {
-                    OtherPanelRow(instance: instance)
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("切换到这个面板")
-                .swipeActions {
-                    deleteButton(instance)
-                    Button("编辑") { editing = instance.id }
-                        .tint(Color(uiColor: .systemGray))
-                }
-                .contextMenu {
-                    Button("切换到这个面板", systemImage: "checkmark.circle") {
-                        withMotion(Motion.standard) { app.select(instance.id) }
-                    }
-                    Button("编辑", systemImage: "pencil") { editing = instance.id }
-                    Button("删除", systemImage: "trash", role: .destructive) {
-                        withMotion(Motion.standard) { app.remove(instance.id) }
-                    }
-                }
-            }
-
-            Button { adding = true } label: {
-                IconLabel("添加面板", symbol: "plus", color: Palette.success)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        } header: {
-            if !others.isEmpty { Text("其他面板") }
-        } footer: {
-            if !others.isEmpty { Text("点一下切换，左滑编辑或删除。") }
-        }
+    private func select(_ instance: Instance) {
+        withMotion(Motion.standard) { app.select(instance.id) }
     }
 
     private func deleteButton(_ instance: Instance) -> some View {
@@ -140,37 +127,30 @@ struct SettingsView: View {
     }
 }
 
-/// 顶部的当前面板卡片（像系统设置里的账户那一行）：大图标、名字、地址和登录方式、在线情况和面板版本。
-private struct CurrentPanelCard: View {
+/// 面板的一行：名字，下面一行地址（和名字一样时不重复写）；当前面板前面加状态圆点并写在线数。
+private struct PanelRow: View {
     var instance: Instance
-    var dashboard: DashboardModel
+    /// 只有当前面板传进来，用来显示在线情况。
+    var current: DashboardModel?
 
     var body: some View {
-        HStack(spacing: 14) {
-            Image(systemName: "server.rack")
-                .font(.system(size: 26, weight: .medium))
-                .foregroundStyle(.white)
-                .frame(width: 56, height: 56)
-                .background(Palette.accent, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(instance.name)
-                    .font(.system(size: 20, weight: .semibold))
+                    .font(Typo.body)
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
-                Text("\(instance.address) · \(instance.auth.title)")
-                    .font(Typo.secondaryBody)
-                    .foregroundStyle(Palette.secondary)
-                    .lineLimit(1)
-                HStack(spacing: 6) {
-                    Circle().fill(tone).frame(width: 7, height: 7)
-                    Text(status)
-                        .font(Typo.caption.monospacedDigit())
-                        .foregroundStyle(Palette.secondary)
-                        .lineLimit(1)
-                        .liveNumber(status)
+                if !details.isEmpty {
+                    HStack(spacing: 6) {
+                        if current != nil {
+                            Circle().fill(tone).frame(width: 7, height: 7)
+                        }
+                        Text(details)
+                            .font(Typo.caption.monospacedDigit())
+                            .foregroundStyle(Palette.secondary)
+                            .lineLimit(1)
+                    }
                 }
-                .padding(.top, 1)
             }
             Spacer(minLength: 0)
             Image(systemName: "chevron.right")
@@ -178,70 +158,30 @@ private struct CurrentPanelCard: View {
                 .foregroundStyle(Palette.tertiary.opacity(0.6))
                 .accessibilityHidden(true)
         }
-        .padding(.vertical, 6)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityValue("当前面板")
-        .accessibilityHint("编辑面板")
     }
 
-    private var status: String {
-        if dashboard.error != nil { return "连不上面板" }
-        guard dashboard.hasLoaded else { return "正在连接…" }
-        var parts = ["\(dashboard.onlineCount)/\(dashboard.nodes.count) 台在线"]
-        if let version = dashboard.version?.version { parts.append("Komari \(version)") }
+    private var details: String {
+        var parts: [String] = []
+        if instance.address != instance.name { parts.append(instance.address) }
+        if let current {
+            if current.error != nil {
+                parts.append("连不上")
+            } else if current.hasLoaded {
+                parts.append("当前 · \(current.onlineCount)/\(current.nodes.count) 在线")
+            } else {
+                parts.append("当前 · 连接中")
+            }
+        }
         return parts.joined(separator: " · ")
     }
 
     private var tone: Color {
-        if dashboard.error != nil { return Palette.danger }
-        guard dashboard.hasLoaded else { return Palette.surfaceMuted }
-        return dashboard.onlineCount < dashboard.nodes.count ? Palette.warning : Palette.success
-    }
-}
-
-/// 其他面板的一行：灰色图标块 + 名字，下面一行地址。
-private struct OtherPanelRow: View {
-    var instance: Instance
-
-    var body: some View {
-        Label {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(instance.name)
-                    .font(Typo.body)
-                    .foregroundStyle(Palette.text)
-                    .lineLimit(1)
-                Text("\(instance.address) · \(instance.auth.title)")
-                    .font(Typo.caption)
-                    .foregroundStyle(Palette.secondary)
-                    .lineLimit(1)
-            }
-        } icon: {
-            IconBlock(symbol: "server.rack", color: Color(uiColor: .systemGray))
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-    }
-}
-
-/// 打开网页的一行：图标块 + 名字，行尾斜箭头。
-private struct LinkRow: View {
-    var title: String
-    var symbol: String
-    var color: Color
-    var url: URL
-
-    var body: some View {
-        Link(destination: url) {
-            HStack {
-                IconLabel(title, symbol: symbol, color: color)
-                Spacer()
-                Image(systemName: "arrow.up.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Palette.tertiary)
-                    .accessibilityHidden(true)
-            }
-        }
+        guard let current else { return .clear }
+        if current.error != nil { return Palette.danger }
+        guard current.hasLoaded else { return Palette.surfaceMuted }
+        return current.onlineCount < current.nodes.count ? Palette.warning : Palette.success
     }
 }
 
