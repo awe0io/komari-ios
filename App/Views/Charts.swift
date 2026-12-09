@@ -262,6 +262,8 @@ struct TimeSeriesChart: View {
         .chartLegend(position: .top, alignment: .trailing, spacing: 6)
         .chartYScale(domain: 0...yUpper)
         .chartXSelection(value: $selection)
+        // 在图表里横着拖是看数值，不是返回；从屏幕左边缘起手照常返回
+        .guardsBackSwipe()
         .chartYAxis {
             AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
