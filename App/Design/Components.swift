@@ -99,27 +99,6 @@ struct IconBlock: View {
     }
 }
 
-/// 图标块 + 文字的标签，列表分隔线会自动对齐到文字。
-struct IconLabel: View {
-    var title: String
-    var symbol: String
-    var color: Color
-
-    init(_ title: String, symbol: String, color: Color) {
-        self.title = title
-        self.symbol = symbol
-        self.color = color
-    }
-
-    var body: some View {
-        Label {
-            Text(title).foregroundStyle(Palette.text)
-        } icon: {
-            IconBlock(symbol: symbol, color: color)
-        }
-    }
-}
-
 // MARK: - 数据块
 
 /// 圆角 24 的数据块：标题、主数值、进度、补充说明。

@@ -13,32 +13,52 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                if let current = app.selected {
-                    Section {
+                // 面板：当前面板一张大行，下面是其他面板（点一下切换）和“添加面板”
+                Section {
+                    if let current = app.selected {
                         Button { editing = current.id } label: {
-                            CurrentPanelCard(instance: current, dashboard: app.dashboard(for: current))
+                            CurrentPanelRow(instance: current, dashboard: app.dashboard(for: current))
                         }
                         .buttonStyle(.plain)
                         .swipeActions { deleteButton(current) }
                     }
+                    ForEach(app.instances.filter { $0.id != app.selected?.id }) { instance in
+                        Button {
+                            withMotion(Motion.standard) { app.select(instance.id) }
+                        } label: {
+                            OtherPanelRow(instance: instance)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("切换到这个面板")
+                        .swipeActions {
+                            deleteButton(instance)
+                            Button("编辑") { editing = instance.id }
+                                .tint(Color(uiColor: .systemGray))
+                        }
+                        .contextMenu {
+                            Button("切换到这个面板", systemImage: "checkmark.circle") {
+                                withMotion(Motion.standard) { app.select(instance.id) }
+                            }
+                            Button("编辑", systemImage: "pencil") { editing = instance.id }
+                            Button("删除", systemImage: "trash", role: .destructive) {
+                                withMotion(Motion.standard) { app.remove(instance.id) }
+                            }
+                        }
+                    }
+                    Button("添加面板") { adding = true }
+                        .foregroundStyle(Palette.accent)
                 }
 
-                panelsSection
-
-                Section("显示") {
-                    Picker(selection: $interval) {
+                Section {
+                    Picker("刷新间隔", selection: $interval) {
                         ForEach(RefreshInterval.options, id: \.self) { seconds in
                             Text(RefreshInterval.title(seconds)).tag(seconds)
                         }
-                    } label: {
-                        IconLabel("刷新间隔", symbol: "arrow.clockwise", color: Color(uiColor: .systemTeal))
                     }
-                    Picker(selection: $appearance) {
+                    Picker("外观", selection: $appearance) {
                         ForEach(Appearance.allCases) { option in
                             Text(option.title).tag(option)
                         }
-                    } label: {
-                        IconLabel("外观", symbol: "circle.lefthalf.filled", color: Color(uiColor: .systemIndigo))
                     }
                 }
                 .pickerStyle(.menu)
@@ -46,17 +66,19 @@ struct SettingsView: View {
                 .tint(Palette.secondary)
 
                 Section {
-                    LinkRow(title: "Komari 项目主页", symbol: "globe", color: Color(uiColor: .systemGray),
-                            url: URL(string: "https://github.com/komari-monitor/komari")!)
-                    LinkRow(title: "反馈问题", symbol: "exclamationmark.bubble", color: Color(uiColor: .systemOrange),
-                            url: URL(string: "https://github.com/awe0io/komari-ios/issues")!)
-                } header: {
-                    Text("关于")
-                } footer: {
-                    Text("Komari for iOS \(appVersion)")
+                    LabeledContent("版本", value: appVersion)
                         .monospacedDigit()
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 20)
+                    Link(destination: URL(string: "https://github.com/komari-monitor/komari")!) {
+                        HStack {
+                            Text("Komari 项目主页")
+                                .foregroundStyle(Palette.text)
+                            Spacer()
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Palette.tertiary)
+                                .accessibilityHidden(true)
+                        }
+                    }
                 }
             }
             .listStyle(.insetGrouped)
@@ -85,47 +107,6 @@ struct SettingsView: View {
         }
     }
 
-    /// 其他面板（点一下切换）+ 添加面板。
-    @ViewBuilder
-    private var panelsSection: some View {
-        let others = app.instances.filter { $0.id != app.selected?.id }
-        Section {
-            ForEach(others) { instance in
-                Button {
-                    withMotion(Motion.standard) { app.select(instance.id) }
-                } label: {
-                    OtherPanelRow(instance: instance)
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("切换到这个面板")
-                .swipeActions {
-                    deleteButton(instance)
-                    Button("编辑") { editing = instance.id }
-                        .tint(Color(uiColor: .systemGray))
-                }
-                .contextMenu {
-                    Button("切换到这个面板", systemImage: "checkmark.circle") {
-                        withMotion(Motion.standard) { app.select(instance.id) }
-                    }
-                    Button("编辑", systemImage: "pencil") { editing = instance.id }
-                    Button("删除", systemImage: "trash", role: .destructive) {
-                        withMotion(Motion.standard) { app.remove(instance.id) }
-                    }
-                }
-            }
-
-            Button { adding = true } label: {
-                IconLabel("添加面板", symbol: "plus", color: Palette.success)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        } header: {
-            if !others.isEmpty { Text("其他面板") }
-        } footer: {
-            if !others.isEmpty { Text("点一下切换，左滑编辑或删除。") }
-        }
-    }
-
     private func deleteButton(_ instance: Instance) -> some View {
         Button("删除", role: .destructive) {
             withMotion(Motion.standard) { app.remove(instance.id) }
@@ -140,37 +121,31 @@ struct SettingsView: View {
     }
 }
 
-/// 顶部的当前面板卡片（像系统设置里的账户那一行）：大图标、名字、地址和登录方式、在线情况和面板版本。
-private struct CurrentPanelCard: View {
+/// 当前面板（像系统设置里的账户那一行）：图标、名字，下面一行地址和在线情况。点一下编辑。
+private struct CurrentPanelRow: View {
     var instance: Instance
     var dashboard: DashboardModel
 
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: "server.rack")
-                .font(.system(size: 26, weight: .medium))
+                .font(.system(size: 22, weight: .medium))
                 .foregroundStyle(.white)
-                .frame(width: 56, height: 56)
-                .background(Palette.accent, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .frame(width: 48, height: 48)
+                .background(Palette.accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(instance.name)
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
-                Text("\(instance.address) · \(instance.auth.title)")
-                    .font(Typo.secondaryBody)
-                    .foregroundStyle(Palette.secondary)
-                    .lineLimit(1)
                 HStack(spacing: 6) {
                     Circle().fill(tone).frame(width: 7, height: 7)
-                    Text(status)
-                        .font(Typo.caption.monospacedDigit())
+                    Text(subtitle)
+                        .font(Typo.secondaryBody.monospacedDigit())
                         .foregroundStyle(Palette.secondary)
                         .lineLimit(1)
-                        .liveNumber(status)
                 }
-                .padding(.top, 1)
             }
             Spacer(minLength: 0)
             Image(systemName: "chevron.right")
@@ -178,19 +153,23 @@ private struct CurrentPanelCard: View {
                 .foregroundStyle(Palette.tertiary.opacity(0.6))
                 .accessibilityHidden(true)
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 4)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityValue("当前面板")
         .accessibilityHint("编辑面板")
     }
 
-    private var status: String {
-        if dashboard.error != nil { return "连不上面板" }
-        guard dashboard.hasLoaded else { return "正在连接…" }
-        var parts = ["\(dashboard.onlineCount)/\(dashboard.nodes.count) 台在线"]
-        if let version = dashboard.version?.version { parts.append("Komari \(version)") }
-        return parts.joined(separator: " · ")
+    private var subtitle: String {
+        let state: String
+        if dashboard.error != nil {
+            state = "连不上"
+        } else if dashboard.hasLoaded {
+            state = "\(dashboard.onlineCount)/\(dashboard.nodes.count) 在线"
+        } else {
+            state = "连接中"
+        }
+        return "\(instance.address) · \(state)"
     }
 
     private var tone: Color {
@@ -200,48 +179,23 @@ private struct CurrentPanelCard: View {
     }
 }
 
-/// 其他面板的一行：灰色图标块 + 名字，下面一行地址。
+/// 其他面板的一行：名字，下面一行地址。点一下切换过去。
 private struct OtherPanelRow: View {
     var instance: Instance
 
     var body: some View {
-        Label {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(instance.name)
-                    .font(Typo.body)
-                    .foregroundStyle(Palette.text)
-                    .lineLimit(1)
-                Text("\(instance.address) · \(instance.auth.title)")
-                    .font(Typo.caption)
-                    .foregroundStyle(Palette.secondary)
-                    .lineLimit(1)
-            }
-        } icon: {
-            IconBlock(symbol: "server.rack", color: Color(uiColor: .systemGray))
+        VStack(alignment: .leading, spacing: 2) {
+            Text(instance.name)
+                .font(Typo.body)
+                .foregroundStyle(Palette.text)
+                .lineLimit(1)
+            Text(instance.address)
+                .font(Typo.caption)
+                .foregroundStyle(Palette.secondary)
+                .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-    }
-}
-
-/// 打开网页的一行：图标块 + 名字，行尾斜箭头。
-private struct LinkRow: View {
-    var title: String
-    var symbol: String
-    var color: Color
-    var url: URL
-
-    var body: some View {
-        Link(destination: url) {
-            HStack {
-                IconLabel(title, symbol: symbol, color: color)
-                Spacer()
-                Image(systemName: "arrow.up.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Palette.tertiary)
-                    .accessibilityHidden(true)
-            }
-        }
     }
 }
 
