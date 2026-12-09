@@ -299,27 +299,27 @@ struct ChannelSettingsView: View {
     let admin: AdminModel
     let channel: String
 
-    @State private var model: ManagedConfigModel?
+    @State private var model: ManagedConfigModel
+
+    init(admin: AdminModel, channel: String) {
+        self.admin = admin
+        self.channel = channel
+        _model = State(initialValue: ManagedConfigModel(source: .channel(channel), admin: admin))
+    }
 
     var body: some View {
-        Group {
-            if let model {
-                List {
-                    ManagedConfigSections(model: model)
-                }
-                .listStyle(.insetGrouped)
-                .pickerStyle(.menu)
-                .scrollDismissesKeyboard(.interactively)
-                .refreshable { await model.load() }
-                .configToast(model)
-                .onDisappear { model.flush() }
-            }
+        List {
+            ManagedConfigSections(model: model)
         }
+        .listStyle(.insetGrouped)
+        .pickerStyle(.menu)
+        .scrollDismissesKeyboard(.interactively)
+        .refreshable { await model.load() }
+        .configToast(model)
+        .onDisappear { model.flush() }
         .navigationTitle(admin.panel.channels.first { $0.id == channel }?.name ?? channel)
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            let model = self.model ?? ManagedConfigModel(source: .channel(channel), admin: admin)
-            self.model = model
             await model.load()
             if admin.isDemo { LaunchOptions.signalReady() }
         }
