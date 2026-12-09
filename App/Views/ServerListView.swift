@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Charts
 import KomariKit
 
 /// 一个面板的服务器列表：顶部概览，下面按分组列出服务器，在线的在前。
@@ -398,14 +399,14 @@ private struct SearchWhenLong: ViewModifier {
 
 // MARK: - 概览
 
-/// 在线数量、总网速、总流量，以及刷新状态。
+/// 首页顶上的实时概览：一句话状态 → 总网速大数字和在线数 → 最近两分钟的网速曲线 → 每台服务器一格的健康条。
 struct OverviewCard: View {
     let model: DashboardModel
     var headline: Headline?
     var onRelogin: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Circle()
                     .fill(tone)
@@ -420,27 +421,59 @@ struct OverviewCard: View {
             }
             .motion(Motion.standard, value: headline)
 
-            // 一行数字：在线数和总网速；有补充说明时放在后面
-            HStack(spacing: 0) {
-                Text("\(model.onlineCount)/\(model.nodes.count) 在线")
-                    .liveNumber(model.onlineCount)
-                Text("  ↑ \(KomariFormat.speed(model.totalUploadSpeed))  ↓ \(KomariFormat.speed(model.totalDownloadSpeed))")
-                    .liveNumber(model.totalUploadSpeed + model.totalDownloadSpeed)
-                Spacer(minLength: 0)
-            }
-            .font(Typo.secondaryBody.monospacedDigit())
-            .foregroundStyle(Palette.secondary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .padding(.leading, 16)
-            .accessibilityElement(children: .combine)
-
             if let detail = headline?.detail, headline?.tone != .good {
                 Text(detail)
                     .font(Typo.secondaryBody)
                     .foregroundStyle(Palette.secondary)
                     .lineLimit(1)
                     .padding(.leading, 16)
+                    .padding(.top, 2)
+            }
+
+            // 两个大数字：总网速、在线数
+            HStack(alignment: .lastTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(KomariFormat.speed(model.totalUploadSpeed + model.totalDownloadSpeed))
+                        .font(Typo.statValue)
+                        .foregroundStyle(Palette.text)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .liveNumber(model.totalUploadSpeed + model.totalDownloadSpeed)
+                    Text("↑ \(KomariFormat.speed(model.totalUploadSpeed))  ↓ \(KomariFormat.speed(model.totalDownloadSpeed))")
+                        .font(Typo.caption.monospacedDigit())
+                        .foregroundStyle(Palette.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .liveNumber(model.totalUploadSpeed + model.totalDownloadSpeed)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("总网速")
+                .accessibilityValue("\(KomariFormat.speed(model.totalUploadSpeed + model.totalDownloadSpeed))，上传 \(KomariFormat.speed(model.totalUploadSpeed))，下载 \(KomariFormat.speed(model.totalDownloadSpeed))")
+                Spacer(minLength: 12)
+                VStack(alignment: .trailing, spacing: 2) {
+                    (Text("\(model.onlineCount)").foregroundStyle(Palette.text)
+                        + Text("/\(model.nodes.count)").foregroundStyle(Palette.secondary))
+                        .font(Typo.statValue)
+                        .lineLimit(1)
+                        .liveNumber(model.onlineCount)
+                    Text("在线")
+                        .font(Typo.caption)
+                        .foregroundStyle(Palette.secondary)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("在线")
+                .accessibilityValue("\(model.onlineCount) 台，共 \(model.nodes.count) 台")
+            }
+            .padding(.top, 16)
+
+            ThroughputSparkline(samples: model.throughput)
+                .frame(height: 56)
+                .padding(.top, 12)
+
+            if !model.nodes.isEmpty {
+                FleetStrip(entries: model.entries)
+                    .frame(height: 6)
+                    .padding(.top, 12)
             }
 
             if let issue = model.authIssue {
@@ -461,10 +494,10 @@ struct OverviewCard: View {
                     .background(Palette.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .padding(.top, 6)
+                .padding(.top, 12)
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 8)
     }
 
     private var tone: Color {
@@ -480,6 +513,112 @@ struct OverviewCard: View {
         if model.instance.auth == .app { return "扫码绑定已失效，点这里重新扫码" }
         if issue == .twoFactorRequired { return "登录已过期，需要重新输入两步验证码" }
         return "登录失败：\(issue.localizedDescription)"
+    }
+}
+
+/// 最近两分钟的总网速：下载一条实线带淡面积，上传 50% 的强调色。没有坐标轴，只看起伏。
+private struct ThroughputSparkline: View {
+    var samples: [DashboardModel.ThroughputSample]
+
+    var body: some View {
+        let peak = max(samples.map { max($0.up, $0.down) }.max() ?? 0, 1)
+        Chart {
+            ForEach(samples) { sample in
+                AreaMark(
+                    x: .value("时间", sample.time),
+                    yStart: .value("起点", 0),
+                    yEnd: .value("下载", sample.down)
+                )
+                .foregroundStyle(
+                    LinearGradient(
+                        colors: [Palette.accent.opacity(0.28), Palette.accent.opacity(0)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .interpolationMethod(.monotone)
+                LineMark(
+                    x: .value("时间", sample.time),
+                    y: .value("下载", sample.down),
+                    series: .value("系列", "下载")
+                )
+                .foregroundStyle(Palette.accent)
+                .interpolationMethod(.monotone)
+                .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                LineMark(
+                    x: .value("时间", sample.time),
+                    y: .value("上传", sample.up),
+                    series: .value("系列", "上传")
+                )
+                .foregroundStyle(Palette.accent.opacity(0.5))
+                .interpolationMethod(.monotone)
+                .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+            }
+        }
+        .chartXAxis(.hidden)
+        .chartYAxis(.hidden)
+        .chartLegend(.hidden)
+        .chartYScale(domain: 0...(peak * 1.15))
+        .chartPlotStyle { $0.background(Color.clear) }
+        .overlay {
+            if samples.count < 2 {
+                // 刚打开还没攒够点：画一条平的轨道，不让卡片跳高度
+                Capsule()
+                    .fill(Palette.surfaceMuted)
+                    .frame(height: 2)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("最近两分钟的网速曲线")
+        .accessibilityValue(trendText)
+    }
+
+    private var trendText: String {
+        let downs = samples.map(\.down)
+        guard let low = downs.min(), let high = downs.max() else { return "还没有数据" }
+        return "下载在 \(KomariFormat.speed(low)) 到 \(KomariFormat.speed(high)) 之间"
+    }
+}
+
+/// 每台服务器一格：正常绿色，用量偏高橙色，快满或离线红色。一眼看出整组机器的状况。
+private struct FleetStrip: View {
+    var entries: [DashboardModel.Entry]
+
+    var body: some View {
+        HStack(spacing: entries.count > 30 ? 2 : 3) {
+            ForEach(entries) { entry in
+                Capsule()
+                    .fill(color(entry))
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .motion(Motion.data, value: entries.map { color($0).description })
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(summary)
+    }
+
+    private func peak(_ entry: DashboardModel.Entry) -> Double {
+        guard let status = entry.status else { return 0 }
+        return max((status.cpu ?? 0) / 100, status.ramFraction ?? 0, status.diskFraction ?? 0)
+    }
+
+    private func color(_ entry: DashboardModel.Entry) -> Color {
+        guard entry.isOnline else { return Palette.danger }
+        let value = peak(entry)
+        if value >= 0.9 { return Palette.danger }
+        if value >= 0.7 { return Palette.warning }
+        return Palette.success
+    }
+
+    private var summary: String {
+        let offline = entries.filter { !$0.isOnline }.count
+        let busy = entries.filter { $0.isOnline && peak($0) >= 0.7 }.count
+        let fine = entries.count - offline - busy
+        var parts = ["\(fine) 台正常"]
+        if busy > 0 { parts.append("\(busy) 台用量偏高") }
+        if offline > 0 { parts.append("\(offline) 台离线") }
+        return parts.joined(separator: "，")
     }
 }
 
@@ -508,39 +647,42 @@ private struct RefreshState: View {
 
 // MARK: - 服务器卡片
 
-/// 一台服务器：名字和运行时间 → CPU / 内存 / 硬盘三栏（大数字 + 进度条 + 用量）→ 网速和负载。
+/// 一台服务器一行：图标 + 名字 + 网速，右边 CPU / 内存 / 硬盘三个圆环。用量细节放到详情页。
 struct ServerRow: View {
     let entry: DashboardModel.Entry
     var style: ServerStyle?
 
     var body: some View {
         let status = entry.status
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                ServerIcon(region: entry.node.region, style: style, size: 24)
+        HStack(spacing: 12) {
+            ServerIcon(region: entry.node.region, style: style, size: 28)
+                .frame(width: 28)
+                .opacity(entry.isOnline ? 1 : 0.5)
+            VStack(alignment: .leading, spacing: 3) {
                 Text(entry.node.displayName)
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(entry.isOnline ? Palette.text : Palette.secondary)
                     .lineLimit(1)
-                Spacer(minLength: 8)
                 if entry.isOnline, let status {
-                    Text("↓ \(KomariFormat.speed(status.netIn ?? 0))")
+                    Text("↓ \(KomariFormat.speed(status.netIn ?? 0))  ↑ \(KomariFormat.speed(status.netOut ?? 0))")
                         .font(Typo.caption.monospacedDigit())
                         .foregroundStyle(Palette.secondary)
                         .lineLimit(1)
-                        .liveNumber(status.netIn ?? 0)
-                } else if !entry.isOnline {
+                        .minimumScaleFactor(0.8)
+                        .liveNumber((status.netIn ?? 0) + (status.netOut ?? 0))
+                } else {
                     Text("离线")
                         .font(Typo.caption)
-                        .foregroundStyle(Palette.secondary)
+                        .foregroundStyle(Palette.danger)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             if entry.isOnline, let status {
-                HStack(spacing: 16) {
-                    Metric(title: "CPU", fraction: (status.cpu ?? 0) / 100)
-                    Metric(title: "内存", fraction: status.ramFraction ?? 0)
-                    Metric(title: "硬盘", fraction: status.diskFraction ?? 0)
+                HStack(spacing: 10) {
+                    UsageRing(title: "CPU", fraction: (status.cpu ?? 0) / 100)
+                    UsageRing(title: "内存", fraction: status.ramFraction ?? 0)
+                    UsageRing(title: "硬盘", fraction: status.diskFraction ?? 0)
                 }
             }
         }
@@ -558,30 +700,42 @@ struct ServerRow: View {
             if let ram = status.ramFraction { parts.append("内存 \(KomariFormat.percent(fraction: ram))") }
             if let disk = status.diskFraction { parts.append("硬盘 \(KomariFormat.percent(fraction: disk))") }
             parts.append("下载 \(KomariFormat.speed(status.netIn ?? 0))")
+            parts.append("上传 \(KomariFormat.speed(status.netOut ?? 0))")
         }
         return parts.joined(separator: "，")
     }
 }
 
-/// 卡片里的一栏：名字、整数百分比、细条。用量细节放到详情页，这里只看一眼高不高。
-private struct Metric: View {
+/// 卡片里的一个圆环：中间整数百分比，下面名字。颜色随用量变化（强调色 → 提醒 → 危险）。
+private struct UsageRing: View {
     var title: String
     var fraction: Double
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let clamped = min(max(fraction.isFinite ? fraction : 0, 0), 1)
+        VStack(spacing: 3) {
+            ZStack {
+                Circle()
+                    .stroke(Palette.surfaceMuted, lineWidth: 4)
+                Circle()
+                    .trim(from: 0, to: max(clamped, 0.001))
+                    .stroke(Palette.usage(clamped), style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Text("\(Int((clamped * 100).rounded()))")
+                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .liveNumber(clamped)
+            }
+            .frame(width: 38, height: 38)
             Text(title)
-                .font(Typo.caption)
+                .font(.system(size: 11))
                 .foregroundStyle(Palette.secondary)
-            Text("\(Int((min(max(fraction, 0), 1) * 100).rounded()))%")
-                .font(.system(size: 20, weight: .bold).monospacedDigit())
-                .foregroundStyle(Palette.text)
                 .lineLimit(1)
-                .liveNumber(fraction)
-            UsageBar(fraction: fraction)
-                .frame(height: 4)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // 新数据到来时圆环平滑地伸缩，颜色跟着过渡
+        .motion(Motion.data, value: clamped)
     }
 }
 
