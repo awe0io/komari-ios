@@ -2,8 +2,8 @@ import SwiftUI
 import simd
 
 /// 首页概览里的“你的服务器星球”：陆地是一颗颗小点，每台服务器用你给它选的图标标在所在的国家，
-/// 从主服务器往其他服务器连一道弧线。慢慢自转，手指拖动可以转着看，点图标进入那台服务器。
-/// 开了“减弱动态效果”就不自转。
+/// 从主服务器往其他服务器连一道弧线。围着你的服务器来回轻轻摆动（不整圈转，免得它们转到背面），
+/// 手指拖动可以转着看，点图标进入那台服务器。开了“减弱动态效果”就不摆动。
 struct GlobeView: View {
     struct Marker: Identifiable, Hashable {
         var id: String
@@ -21,14 +21,15 @@ struct GlobeView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
-    /// 自转从这个时刻算起；拖动时为 nil，地球停在手指下面。
+    /// 摆动从这个时刻算起；拖动时为 nil，地球停在手指下面。
     @State private var spinStart: Date? = Date()
     @State private var yaw: Double?
     @State private var pitch: Double?
     @State private var dragBase: (yaw: Double, pitch: Double)?
 
-    /// 每秒转 0.08 弧度，一圈大约 80 秒。
-    private static let spinSpeed = 0.08
+    /// 左右各摆 0.25 弧度（约 14°），24 秒一个来回。
+    private static let swayAmplitude = 0.25
+    private static let swayPeriod = 24.0
     private static let pitchLimit = 0.65
     private static let iconSize: CGFloat = 20
 
@@ -56,21 +57,21 @@ struct GlobeView: View {
 
     // MARK: 角度
 
-    /// 默认朝向：所有服务器的平均位置转到正面，稍微俯视一点。
+    /// 默认朝向：所有服务器的平均位置落在露出来的那块（球心偏左上一点）。
     private var homeAngles: (yaw: Double, pitch: Double) {
         let points = markers.map { GlobeGeometry.point(lat: $0.lat, lon: $0.lon) }
         guard !points.isEmpty else { return (GlobeGeometry.yaw(centering: 105), 0.35) }
         let sum = points.reduce(SIMD3<Double>.zero, +)
         let lat = atan2(sum.y, (sum.x * sum.x + sum.z * sum.z).squareRoot())
         let lon = atan2(-sum.z, sum.x) * 180 / .pi
-        return (GlobeGeometry.yaw(centering: lon), min(max(lat, 0.2), Self.pitchLimit))
+        return (GlobeGeometry.yaw(centering: lon + 9), min(max(lat - 0.23, 0.1), Self.pitchLimit))
     }
 
     private func angles(at date: Date) -> (yaw: Double, pitch: Double) {
         let home = homeAngles
         var currentYaw = yaw ?? home.yaw
         if let spinStart, !reduceMotion {
-            currentYaw -= date.timeIntervalSince(spinStart) * Self.spinSpeed
+            currentYaw += Self.swayAmplitude * sin(date.timeIntervalSince(spinStart) * 2 * .pi / Self.swayPeriod)
         }
         return (currentYaw, pitch ?? home.pitch)
     }
@@ -79,7 +80,7 @@ struct GlobeView: View {
         DragGesture(minimumDistance: 6)
             .onChanged { value in
                 if dragBase == nil {
-                    // 把自转转过的角度收进来，再停下自转
+                    // 把摆过的角度收进来，再停下摆动
                     dragBase = angles(at: Date())
                     spinStart = nil
                 }
