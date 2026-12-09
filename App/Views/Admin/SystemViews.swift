@@ -1,0 +1,632 @@
+import SwiftUI
+import KomariKit
+
+// 后台里管理面板本身的几页：站点、插件、数据，以及每台服务器的流量周期。
+
+extension View {
+    /// 系统管理操作失败时的顶部提示。
+    @MainActor
+    func systemToast(_ system: SystemModel) -> some View {
+        overlay(alignment: .top) {
+            if let message = system.toast {
+                ErrorToast(message: message) { system.toast = nil }
+            }
+        }
+        .motion(Motion.spring, value: system.toast)
+    }
+}
+
+// MARK: - 站点
+
+struct SiteSettingsView: View {
+    let system: SystemModel
+
+    @State private var name = ""
+    @State private var summary = ""
+    @FocusState private var focus: Field?
+
+    private enum Field { case name, summary }
+
+    var body: some View {
+        Group {
+            if let site = system.site {
+                form(site)
+            } else if let error = system.siteError {
+                AdminLoadFailed(error: error) { Task { await system.loadSite() } }
+            } else {
+                ProgressView()
+            }
+        }
+        .navigationTitle("站点")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await system.loadSite() }
+        .onChange(of: system.site?.sitename, initial: true) {
+            if focus != .name { name = system.site?.sitename ?? "" }
+        }
+        .onChange(of: system.site?.description, initial: true) {
+            if focus != .summary { summary = system.site?.description ?? "" }
+        }
+        .onChange(of: focus) { old, _ in commit(old) }
+        .onDisappear { commit(.name); commit(.summary) }
+        .systemToast(system)
+        .onAppear { if system.isDemo { LaunchOptions.signalReady() } }
+    }
+
+    private func form(_ site: SiteSettings) -> some View {
+        List {
+            Section {
+                TextField("站点名称", text: $name)
+                    .focused($focus, equals: .name)
+                    .submitLabel(.done)
+                    .onSubmit { commit(.name) }
+                TextField("一句话介绍", text: $summary, axis: .vertical)
+                    .focused($focus, equals: .summary)
+                    .lineLimit(1...4)
+            } header: {
+                Text("名称和介绍")
+            } footer: {
+                Text("显示在面板首页和浏览器标题上。")
+            }
+
+            if !system.themes.isEmpty {
+                Section {
+                    ForEach(system.themes) { theme in
+                        Button {
+                            withMotion(Motion.quick) { system.setTheme(theme.short) }
+                        } label: {
+                            ThemeRow(theme: theme, isCurrent: theme.short == site.theme)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } header: {
+                    Text("主题")
+                } footer: {
+                    Text("访客看到的面板外观。安装新主题和主题的详细设置在网页后台。")
+                }
+            }
+
+            Section {
+                Toggle("私有站点", isOn: binding(\.privateSite))
+                    .tint(Palette.success)
+                Toggle("向访客显示 IP", isOn: binding(\.sendIpToGuest))
+                    .tint(Palette.success)
+            } header: {
+                Text("访客")
+            } footer: {
+                Text(site.privateSite ? "访客要登录才能看到服务器。" : "不登录也能看到服务器的状态。")
+            }
+
+            Section {
+                Toggle("查询 IP 归属地", isOn: binding(\.geoIpEnabled))
+                    .tint(Palette.success)
+                if site.geoIpEnabled {
+                    Picker("数据来源", selection: binding(\.geoIpProvider)) {
+                        ForEach(providerOptions(current: site.geoIpProvider)) { option in
+                            Text(option.name).tag(option.id)
+                        }
+                    }
+                }
+            } header: {
+                Text("归属地")
+            } footer: {
+                Text("用来给服务器自动标上国家和地区。")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .pickerStyle(.menu)
+        .motion(Motion.standard, value: site.geoIpEnabled)
+        .sensoryFeedback(.selection, trigger: site.theme)
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private func commit(_ field: Field?) {
+        guard var settings = system.site, let field else { return }
+        switch field {
+        case .name:
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else {
+                name = settings.sitename
+                return
+            }
+            settings.sitename = trimmed
+        case .summary:
+            settings.description = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        system.saveSite(settings)
+    }
+
+    private func binding<T>(_ keyPath: WritableKeyPath<SiteSettings, T>) -> Binding<T> {
+        Binding(
+            get: { (system.site ?? SiteSettings())[keyPath: keyPath] },
+            set: { value in
+                guard var settings = system.site else { return }
+                settings[keyPath: keyPath] = value
+                system.saveSite(settings)
+            }
+        )
+    }
+
+    private func providerOptions(current: String) -> [GeoIpProvider] {
+        var list = SiteSettings.geoIpProviders
+        if !list.contains(where: { $0.id == current }) {
+            list.insert(GeoIpProvider(id: current, name: current.isEmpty ? "未选择" : current), at: 0)
+        }
+        return list
+    }
+}
+
+private struct ThemeRow: View {
+    var theme: PanelTheme
+    var isCurrent: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(theme.displayName)
+                    .foregroundStyle(Palette.text)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.footnote)
+                        .foregroundStyle(Palette.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            if isCurrent {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Palette.accent)
+                    .transition(.pop)
+            }
+        }
+        .contentShape(Rectangle())
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
+    }
+
+    private var subtitle: String {
+        [theme.author?.text, theme.version.map { "v\($0)" }]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
+}
+
+// MARK: - 插件
+
+struct PluginsView: View {
+    let system: SystemModel
+
+    @State private var deleting: PanelPlugin?
+    @State private var showingLogs: PanelPlugin?
+
+    var body: some View {
+        Group {
+            if system.hasLoadedPlugins {
+                list
+            } else if let error = system.pluginsError {
+                AdminLoadFailed(error: error) { Task { await system.loadPlugins() } }
+            } else {
+                ProgressView()
+            }
+        }
+        .navigationTitle("插件")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await system.loadPlugins() }
+        .systemToast(system)
+        .sheet(item: $showingLogs) { plugin in
+            PluginLogsSheet(system: system, plugin: plugin)
+        }
+        .confirmationDialog("删除插件", isPresented: deletingBinding, titleVisibility: .visible, presenting: deleting) { plugin in
+            Button("删除“\(plugin.displayName)”", role: .destructive) {
+                withMotion(Motion.standard) { system.deletePlugin(plugin) }
+            }
+        } message: { _ in
+            Text("插件和它保存的数据都会从面板上删掉。")
+        }
+        .alert("插件申请的权限变了", isPresented: approvalBinding, presenting: system.pluginNeedingApproval) { plugin in
+            Button("允许并启用") {
+                system.setPlugin(plugin, enabled: true, approved: true)
+            }
+            Button("取消", role: .cancel) {}
+        } message: { plugin in
+            Text("“\(plugin.displayName)”更新后要的权限和上次不一样。不确定的话，先在网页后台看看它要了哪些权限。")
+        }
+        .onAppear { if system.isDemo { LaunchOptions.signalReady() } }
+    }
+
+    private var list: some View {
+        List {
+            if system.plugins.isEmpty {
+                ContentUnavailableView("还没有安装插件", systemImage: "puzzlepiece.extension",
+                                       description: Text("在网页后台的插件市场里安装。"))
+                    .listRowBackground(Color.clear)
+            } else {
+                Section {
+                    ForEach(system.plugins) { plugin in
+                        Toggle(isOn: Binding(
+                            get: { plugin.enabled },
+                            set: { value in withMotion(Motion.quick) { system.setPlugin(plugin, enabled: value) } }
+                        )) {
+                            PluginRow(plugin: plugin)
+                        }
+                        .tint(Palette.success)
+                        .swipeActions {
+                            Button("删除", role: .destructive) { deleting = plugin }
+                            Button("日志") { showingLogs = plugin }
+                                .tint(Color(uiColor: .systemGray))
+                        }
+                        .contextMenu {
+                            Button("查看日志", systemImage: "doc.text") { showingLogs = plugin }
+                            Button("删除", systemImage: "trash", role: .destructive) { deleting = plugin }
+                        }
+                    }
+                } footer: {
+                    Text("插件运行在面板上，能加页面、通知渠道等功能。左滑看日志或删除；安装新插件在网页后台。")
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .refreshable { await system.loadPlugins() }
+    }
+
+    private var deletingBinding: Binding<Bool> {
+        Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
+    }
+
+    private var approvalBinding: Binding<Bool> {
+        Binding(get: { system.pluginNeedingApproval != nil }, set: { if !$0 { system.pluginNeedingApproval = nil } })
+    }
+}
+
+private struct PluginRow: View {
+    var plugin: PanelPlugin
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(plugin.displayName)
+                .foregroundStyle(Palette.text)
+            if let status {
+                Text(status)
+                    .font(.footnote)
+                    .foregroundStyle(plugin.hasProblem ? Palette.danger : Palette.secondary)
+                    .lineLimit(2)
+            }
+        }
+    }
+
+    private var status: String? {
+        if let error = plugin.lastError, !error.isEmpty { return error }
+        if plugin.enabled && !plugin.running { return "已启用，但没有在运行" }
+        let parts = [plugin.description?.text, plugin.version.map { "v\($0)" }]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
+private struct PluginLogsSheet: View {
+    let system: SystemModel
+    let plugin: PanelPlugin
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var logs: String?
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let logs {
+                    if logs.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        ContentUnavailableView("还没有日志", systemImage: "doc.text")
+                    } else {
+                        ScrollView {
+                            Text(logs)
+                                .font(.system(.footnote, design: .monospaced))
+                                .foregroundStyle(Palette.text)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(16)
+                        }
+                        .defaultScrollAnchor(.bottom)
+                    }
+                } else if let error {
+                    ContentUnavailableView("没能取到日志", systemImage: "exclamationmark.triangle", description: Text(error))
+                } else {
+                    ProgressView()
+                }
+            }
+            .navigationTitle(plugin.displayName)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+            .task { await load() }
+            .refreshable { await load() }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func load() async {
+        do {
+            logs = try await system.pluginLogs(plugin)
+            error = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            self.error = AdminModel.message(error)
+        }
+    }
+}
+
+// MARK: - 数据
+
+struct DataManagementView: View {
+    let system: SystemModel
+
+    @State private var clearing: SystemModel.RecordScope?
+
+    var body: some View {
+        List {
+            Section {
+                if let database = system.database {
+                    if let main = database.main?.size {
+                        LabeledContent("面板数据", value: KomariFormat.bytes(Double(main)))
+                    }
+                    if let monitoring = database.monitoring?.size {
+                        LabeledContent("监控记录", value: KomariFormat.bytes(Double(monitoring)))
+                    }
+                    if let total = database.total {
+                        LabeledContent("合计") {
+                            Text(KomariFormat.bytes(Double(total)))
+                                .fontWeight(.semibold)
+                                .foregroundStyle(Palette.text)
+                        }
+                    }
+                } else if let error = system.databaseError {
+                    Text(AdminModel.message(error))
+                        .foregroundStyle(Palette.secondary)
+                } else {
+                    HStack {
+                        Text("正在计算…")
+                            .foregroundStyle(Palette.secondary)
+                        Spacer()
+                        ProgressView()
+                    }
+                }
+            } header: {
+                Text("占用空间")
+            }
+
+            Section {
+                Button {
+                    Task { await system.vacuum() }
+                } label: {
+                    HStack {
+                        Label("压缩数据库", systemImage: "arrow.down.right.and.arrow.up.left")
+                        Spacer()
+                        if system.isVacuuming { ProgressView() }
+                    }
+                }
+                .disabled(system.isVacuuming || system.isClearing)
+            } footer: {
+                Text(system.lastMaintenance ?? "整理数据库文件，把删掉的记录占着的空间还给磁盘。")
+                    .contentTransition(.opacity)
+            }
+
+            Section {
+                Button("清空负载记录", role: .destructive) { clearing = .load }
+                Button("清空负载和延迟记录", role: .destructive) { clearing = .all }
+            } header: {
+                Text("历史记录")
+            } footer: {
+                Text("删掉图表里的历史数据，服务器和设置都不受影响。不能撤销。")
+            }
+            .disabled(system.isVacuuming || system.isClearing)
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("数据")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await system.loadDatabase() }
+        .refreshable { await system.loadDatabase() }
+        .motion(Motion.standard, value: system.lastMaintenance)
+        .sensoryFeedback(.success, trigger: system.lastMaintenance) { _, new in new != nil }
+        .confirmationDialog(clearingTitle, isPresented: clearingBinding, titleVisibility: .visible, presenting: clearing) { scope in
+            Button("清空", role: .destructive) {
+                Task { await system.clearRecords(scope) }
+            }
+        } message: { _ in
+            Text("所有服务器的历史图表都会从头开始记录。")
+        }
+        .systemToast(system)
+        .onAppear { if system.isDemo { LaunchOptions.signalReady() } }
+    }
+
+    private var clearingTitle: String {
+        clearing == .all ? "清空负载和延迟记录？" : "清空负载记录？"
+    }
+
+    private var clearingBinding: Binding<Bool> {
+        Binding(get: { clearing != nil }, set: { if !$0 { clearing = nil } })
+    }
+}
+
+// MARK: - 流量周期
+
+struct TrafficCycleView: View {
+    let system: SystemModel
+    let uuid: String
+
+    @State private var draft: TrafficCycleUpdate?
+    @State private var anchor = Date()
+    @State private var debounce: Task<Void, Never>?
+    @State private var confirmingReset = false
+    @State private var saved = 0
+
+    private static let anchorFormat: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
+    var body: some View {
+        Group {
+            if let traffic = system.traffic[uuid], let draft {
+                form(traffic, draft: draft)
+            } else if let error = system.trafficErrors[uuid] {
+                AdminLoadFailed(error: error) { Task { await system.loadTraffic(uuid) } }
+            } else {
+                ProgressView()
+            }
+        }
+        .navigationTitle("流量周期")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await system.loadTraffic(uuid) }
+        .onChange(of: system.traffic[uuid], initial: true) { resetDraft() }
+        // 改了就保存：停顿片刻后提交，离开页面时补交
+        .onChange(of: draft) {
+            debounce?.cancel()
+            guard hasChanges else { return }
+            debounce = Task {
+                try? await Task.sleep(for: .seconds(0.8))
+                guard !Task.isCancelled else { return }
+                await save()
+            }
+        }
+        .onDisappear {
+            debounce?.cancel()
+            if hasChanges { Task { await save() } }
+        }
+        .sensoryFeedback(.success, trigger: saved)
+        .confirmationDialog("从现在重新统计？", isPresented: $confirmingReset, titleVisibility: .visible) {
+            Button("重新统计", role: .destructive) {
+                Task { await system.resetTraffic(uuid) }
+            }
+        } message: {
+            Text("本周期已经用掉的流量会清零，限额提醒也从零开始算。")
+        }
+        .systemToast(system)
+        .onAppear { if system.isDemo { LaunchOptions.signalReady() } }
+    }
+
+    private func form(_ traffic: ClientTraffic, draft: TrafficCycleUpdate) -> some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(KomariFormat.bytes(Double(traffic.used)))
+                            .font(.system(size: 28, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(Palette.text)
+                            .liveNumber(traffic.used)
+                        if let limit = traffic.trafficLimit, limit > 0 {
+                            Text("/ \(KomariFormat.bytes(Double(limit)))")
+                                .font(.subheadline)
+                                .foregroundStyle(Palette.secondary)
+                        }
+                        Spacer()
+                        if let fraction = traffic.usedFraction {
+                            Text(KomariFormat.percent(fraction: fraction))
+                                .font(.subheadline.weight(.semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(Palette.usage(fraction))
+                        }
+                    }
+                    if let fraction = traffic.usedFraction {
+                        UsageBar(fraction: fraction)
+                            .frame(height: 6)
+                    }
+                }
+                .padding(.vertical, 4)
+                LabeledContent("上传", value: KomariFormat.bytes(Double(traffic.up)))
+                LabeledContent("下载", value: KomariFormat.bytes(Double(traffic.down)))
+                if let period = period(traffic) {
+                    LabeledContent("本周期", value: period)
+                }
+            } header: {
+                Text("本周期用量")
+            }
+
+            Section {
+                Picker("统计方式", selection: draftBinding(\.mode)) {
+                    ForEach(ClientTraffic.Mode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                switch draft.mode {
+                case .monthly:
+                    Picker("重置日", selection: draftBinding(\.resetDay)) {
+                        ForEach(1...31, id: \.self) { day in
+                            Text("每月 \(day) 日").tag(day)
+                        }
+                    }
+                case .fixedDays:
+                    Stepper(value: draftBinding(\.intervalDays), in: 1...366) {
+                        LabeledContent("周期", value: "\(draft.intervalDays) 天")
+                    }
+                    DatePicker("起始日", selection: $anchor, displayedComponents: .date)
+                        .onChange(of: anchor) {
+                            self.draft?.anchorDate = Self.anchorFormat.string(from: anchor)
+                        }
+                case .agent, .manual:
+                    EmptyView()
+                }
+            } header: {
+                Text("统计方式")
+            } footer: {
+                Text(draft.mode.explanation)
+            }
+
+            Section {
+                Button("从现在重新统计", role: .destructive) { confirmingReset = true }
+            } footer: {
+                Text("换了套餐或者服务商重置了流量时用。")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .pickerStyle(.menu)
+        .motion(Motion.standard, value: draft.mode)
+    }
+
+    private var hasChanges: Bool {
+        guard let traffic = system.traffic[uuid], let draft else { return false }
+        return draft != TrafficCycleUpdate(traffic)
+    }
+
+    private func draftBinding<T>(_ keyPath: WritableKeyPath<TrafficCycleUpdate, T>) -> Binding<T> {
+        Binding(
+            get: { draft.map { $0[keyPath: keyPath] } ?? TrafficCycleUpdate(mode: .agent, resetDay: 1, intervalDays: 30, anchorDate: nil)[keyPath: keyPath] },
+            set: { value in draft?[keyPath: keyPath] = value }
+        )
+    }
+
+    private func resetDraft() {
+        guard let traffic = system.traffic[uuid] else { return }
+        let update = TrafficCycleUpdate(traffic)
+        draft = update
+        anchor = update.anchorDate.flatMap { Self.anchorFormat.date(from: $0) } ?? traffic.cycleStart ?? Date()
+    }
+
+    private func save() async {
+        guard var draft, hasChanges else { return }
+        if draft.mode == .fixedDays, (draft.anchorDate ?? "").isEmpty {
+            draft.anchorDate = Self.anchorFormat.string(from: anchor)
+        }
+        if await system.saveTraffic(uuid, draft) {
+            saved += 1
+        } else {
+            resetDraft()
+        }
+    }
+
+    private func period(_ traffic: ClientTraffic) -> String? {
+        guard let start = traffic.cycleStart else { return nil }
+        let style = Date.FormatStyle().month(.abbreviated).day()
+        if let end = traffic.cycleEnd {
+            return "\(start.formatted(style)) – \(end.formatted(style))"
+        }
+        return "\(start.formatted(style)) 起"
+    }
+}

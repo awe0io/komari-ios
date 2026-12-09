@@ -324,4 +324,64 @@ enum DemoData {
         }
         return out
     }
+
+    // MARK: - 站点、插件、数据、流量周期
+
+    static let siteSettings: SiteSettings = {
+        var settings = SiteSettings()
+        settings.sitename = "Komari"
+        settings.description = "我的服务器"
+        settings.geoIpEnabled = true
+        settings.geoIpProvider = "ipinfo"
+        settings.theme = "default"
+        return settings
+    }()
+
+    static let themes = [
+        PanelTheme(short: "default", name: "默认", author: "Komari", version: "1.6.2"),
+        PanelTheme(short: "PurCarte", name: "PurCarte", author: "Montia37", version: "1.2.0"),
+        PanelTheme(short: "kodama", name: "Kodama", author: "kodama", version: "0.4.1"),
+    ]
+
+    static let plugins = [
+        PanelPlugin(short: "komari-app", name: "Komari App 扫码绑定", description: "用 Komari iOS App 扫码添加面板。",
+                    author: "awe0io", version: "1.0.0", enabled: true, running: true),
+        PanelPlugin(short: "tg-bot", name: "Telegram 机器人", description: "在 Telegram 里查看服务器状态。",
+                    author: "komari", version: "0.3.2", enabled: true, running: true),
+        PanelPlugin(short: "cf-ddns", name: "Cloudflare DDNS", description: "IP 变了自动更新 DNS 记录。",
+                    author: "someone", version: "0.1.0", enabled: false, running: false),
+    ]
+
+    static let pluginLogs = """
+    [09:40:12] plugin loaded
+    [09:40:12] route registered: GET /pair
+    [09:41:03] paired device iPhone
+    """
+
+    static let database = DatabaseUsage(
+        size: 86_400_000,
+        main: DatabaseUsage.Part(driver: "sqlite", size: 12_600_000),
+        monitoring: DatabaseUsage.Part(driver: "sqlite", size: 73_800_000)
+    )
+
+    static var traffic: [String: ClientTraffic] {
+        let calendar = Calendar.current
+        let now = Date()
+        let start = calendar.date(from: calendar.dateComponents([.year, .month], from: now)) ?? now
+        let end = calendar.date(byAdding: .month, value: 1, to: start) ?? now
+        var out: [String: ClientTraffic] = [:]
+        for spec in specs {
+            out[spec.id] = ClientTraffic(
+                mode: spec.trafficLimitTB > 0 ? .monthly : .agent,
+                resetDay: 1,
+                cycleStart: start,
+                cycleEnd: end,
+                up: Int64(spec.speed * 86_400 * 3),
+                down: Int64(spec.speed * 86_400 * 5),
+                limit: Int64(spec.trafficLimitTB * tb),
+                limitType: spec.trafficType
+            )
+        }
+        return out
+    }
 }

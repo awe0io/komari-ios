@@ -157,3 +157,8 @@ shoot 20-admin-notify-light light admin-notify
 shoot 21-admin-sessions-light light admin-sessions
 shoot 22-admin-logs-light light admin-logs
 shoot 23-admin-logs-dark dark admin-logs
+shoot 30-admin-site-light light admin-site
+shoot 31-admin-plugins-light light admin-plugins
+shoot 32-admin-data-light light admin-data
+shoot 33-admin-traffic-light light admin-traffic
+shoot 34-admin-traffic-dark dark admin-traffic

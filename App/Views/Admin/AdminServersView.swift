@@ -12,6 +12,10 @@ enum AdminRoute: Hashable {
     case notifications
     case sessions
     case logs
+    case site
+    case plugins
+    case data
+    case traffic(String)
 
     /// 演示模式截图时一打开后台就停在这些页面。
     static var demoPath: [AdminRoute] {
@@ -26,6 +30,10 @@ enum AdminRoute: Hashable {
         case .adminNotify: return [.notifications]
         case .adminSessions: return [.sessions]
         case .adminLogs: return [.logs]
+        case .adminSite: return [.site]
+        case .adminPlugins: return [.plugins]
+        case .adminData: return [.data]
+        case .adminTraffic: return [.servers, .server("demo-hongkong"), .traffic("demo-hongkong")]
         default: return []
         }
     }

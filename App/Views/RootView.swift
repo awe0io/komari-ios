@@ -31,9 +31,10 @@ struct RootView: View {
                     .navigationDestination(for: String.self) { uuid in
                         if let instance = app.selected {
                             NodeDetailView(model: app.dashboard(for: instance), uuid: uuid, admin: app.admin(for: instance))
-                                .toolbar(.hidden, for: .tabBar)
+                                .secondaryPage()
                         }
                     }
+                    .tabBar(hiddenWhen: !path.isEmpty)
             }
             .tabItem { Label("首页", systemImage: "house") }
             .tag(TabKey.home)
@@ -138,7 +139,7 @@ struct RootView: View {
         case .settings:
             tab = .settings
         case .admin, .adminServers, .adminServer, .adminServerBottom, .adminPing, .adminPingTask,
-             .adminExec, .adminNotify, .adminSessions, .adminLogs:
+             .adminExec, .adminNotify, .adminSessions, .adminLogs, .adminSite, .adminPlugins, .adminData, .adminTraffic:
             tab = .admin
         case .add: addingInstance = true
         case .scan:

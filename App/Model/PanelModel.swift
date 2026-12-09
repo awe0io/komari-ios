@@ -169,6 +169,28 @@ final class PanelModel {
         }
     }
 
+    /// 除了这台手机，其他登录的设备全部下线。
+    func removeOtherSessions() async {
+        commitSessionRemoval()
+        let others = (sessions?.data ?? []).filter { !isCurrent($0) }
+        guard !others.isEmpty else { return }
+        sessions?.data.removeAll { !isCurrent($0) }
+        guard !isDemo else { return }
+        let api = await dashboard.authorizedClient()
+        var failed: [LoginSession] = []
+        for session in others {
+            do {
+                try await api.deleteSession(session.session)
+            } catch {
+                failed.append(session)
+            }
+        }
+        if !failed.isEmpty {
+            sessions?.data.append(contentsOf: failed)
+            toast = "有 \(failed.count) 台设备没能下线"
+        }
+    }
+
     func undoSessionRemoval() {
         guard let removed = pendingSessionRemoval else { return }
         sessionRemovalTimer?.cancel()

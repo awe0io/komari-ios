@@ -50,6 +50,18 @@ extension View {
         contentTransition(.numericText())
             .motion(Motion.data, value: value)
     }
+
+    /// 放在每个标签页的根视图上：一进入二级页面（导航栈不为空）底栏就跟着推入动画收起，
+    /// 回到根页面再放出来。只在二级页面上隐藏的话，系统要等页面推完才藏、返回后才猛地出现。
+    func tabBar(hiddenWhen hidden: Bool) -> some View {
+        toolbar(hidden ? .hidden : .visible, for: .tabBar)
+            .motion(Motion.standard, value: hidden)
+    }
+
+    /// 二级页面统一用这个，从哪个入口进来底栏都是藏着的。
+    func secondaryPage() -> some View {
+        toolbar(.hidden, for: .tabBar)
+    }
 }
 
 extension AnyTransition {

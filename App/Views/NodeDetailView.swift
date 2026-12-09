@@ -80,6 +80,7 @@ struct NodeDetailView: View {
             .navigationDestination(isPresented: $editing) {
                 if let admin {
                     ServerEditorView(admin: admin, uuid: uuid)
+                        .secondaryPage()
                 }
             }
             .task(id: range) {
