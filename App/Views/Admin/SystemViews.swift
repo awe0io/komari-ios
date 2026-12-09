@@ -84,7 +84,7 @@ struct SiteSettingsView: View {
                 } header: {
                     Text("主题")
                 } footer: {
-                    Text("访客看到的面板外观。主题的详细设置在网页后台。")
+                    Text("访客看到的面板外观。主题自己的设置在“网页后台”里。")
                 }
             }
 
@@ -245,25 +245,31 @@ struct PluginsView: View {
             } else {
                 Section {
                     ForEach(system.plugins) { plugin in
-                        Toggle(isOn: Binding(
-                            get: { plugin.enabled },
-                            set: { value in withMotion(Motion.quick) { system.setPlugin(plugin, enabled: value) } }
-                        )) {
+                        NavigationLink(value: AdminRoute.plugin(plugin.short)) {
                             PluginRow(plugin: plugin)
                         }
-                        .tint(Palette.success)
+                        .swipeActions(edge: .leading) {
+                            Button(plugin.enabled ? "停用" : "启用") {
+                                withMotion(Motion.quick) { system.setPlugin(plugin, enabled: !plugin.enabled) }
+                            }
+                            .tint(plugin.enabled ? Color(uiColor: .systemGray) : Palette.success)
+                        }
                         .swipeActions {
                             Button("删除", role: .destructive) { deleting = plugin }
                             Button("日志") { showingLogs = plugin }
                                 .tint(Color(uiColor: .systemGray))
                         }
                         .contextMenu {
+                            Button(plugin.enabled ? "停用" : "启用",
+                                   systemImage: plugin.enabled ? "pause.circle" : "play.circle") {
+                                withMotion(Motion.quick) { system.setPlugin(plugin, enabled: !plugin.enabled) }
+                            }
                             Button("查看日志", systemImage: "doc.text") { showingLogs = plugin }
                             Button("删除", systemImage: "trash", role: .destructive) { deleting = plugin }
                         }
                     }
                 } footer: {
-                    Text("插件运行在面板上，能加页面、通知渠道等功能。左滑看日志或删除。")
+                    Text("插件运行在面板上，能加页面、通知渠道等功能。点进去改设置、打开它的页面；右滑启用或停用。")
                 }
             }
 
@@ -291,13 +297,20 @@ private struct PluginRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(plugin.displayName)
-                .foregroundStyle(Palette.text)
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(plugin.hasProblem ? Palette.danger : plugin.enabled ? Palette.success : Palette.surfaceMuted)
+                    .frame(width: 8, height: 8)
+                    .accessibilityHidden(true)
+                Text(plugin.displayName)
+                    .foregroundStyle(Palette.text)
+            }
             if let status {
                 Text(status)
                     .font(.footnote)
                     .foregroundStyle(plugin.hasProblem ? Palette.danger : Palette.secondary)
                     .lineLimit(2)
+                    .padding(.leading, 14)
             }
         }
     }
@@ -305,6 +318,7 @@ private struct PluginRow: View {
     private var status: String? {
         if let error = plugin.lastError, !error.isEmpty { return error }
         if plugin.enabled && !plugin.running { return "已启用，但没有在运行" }
+        if !plugin.enabled { return "已停用" }
         let parts = [plugin.description?.text, plugin.version.map { "v\($0)" }]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
@@ -312,7 +326,7 @@ private struct PluginRow: View {
     }
 }
 
-private struct PluginLogsSheet: View {
+struct PluginLogsSheet: View {
     let system: SystemModel
     let plugin: PanelPlugin
 

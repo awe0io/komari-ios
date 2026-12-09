@@ -235,6 +235,8 @@ struct LaunchOptions {
         case adminAccount = "admin-account"
         case adminThemeMarket = "admin-theme-market"
         case adminPluginMarket = "admin-plugin-market"
+        case adminPlugin = "admin-plugin"
+        case adminChannel = "admin-channel"
     }
 
     var isDemo: Bool
@@ -260,7 +262,7 @@ struct LaunchOptions {
         isDemo && [.admin, .adminServers, .adminServer, .adminServerBottom, .adminPing, .adminPingTask,
                     .adminExec, .adminNotify, .adminSessions, .adminLogs, .adminSite, .adminPlugins, .adminData,
                     .adminTraffic, .adminTerminal, .adminFiles, .adminAccount, .adminThemeMarket,
-                    .adminPluginMarket].contains(screen)
+                    .adminPluginMarket, .adminPlugin, .adminChannel].contains(screen)
     }
 
     /// 演示模式下一启动就停在“设置”标签。

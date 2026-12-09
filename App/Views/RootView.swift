@@ -47,6 +47,7 @@ struct RootView: View {
                 .tabItem { Label("设置", systemImage: "gearshape") }
                 .tag(TabKey.settings)
         }
+        .minimizesTabBarOnScroll()
         .task(id: PollingKey(instanceID: app.selected?.id, isActive: scenePhase == .active, interval: interval)) {
             guard scenePhase == .active, let instance = app.selected else { return }
             await app.dashboard(for: instance).run(interval: interval)
@@ -123,8 +124,7 @@ struct RootView: View {
                 Text("添加你的 Komari 面板地址，就能在这里看服务器状态。")
             } actions: {
                 Button("添加面板") { addingInstance = true }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
+                    .glassButton(prominent: true)
                     .controlSize(.large)
             }
             .navigationTitle("Komari")

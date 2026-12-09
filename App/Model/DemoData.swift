@@ -268,11 +268,45 @@ enum DemoData {
     }()
 
     static let notificationChannels = [
-        NotificationChannel(id: "bark", name: "Bark"),
-        NotificationChannel(id: "telegram", name: "Telegram"),
-        NotificationChannel(id: "email", name: "邮件"),
-        NotificationChannel(id: "webhook", name: "Webhook"),
+        NotificationChannel(id: "bark", name: "Bark", hasSettings: true),
+        NotificationChannel(id: "telegram", name: "Telegram", hasSettings: true),
+        NotificationChannel(id: "email", name: "邮件", hasSettings: true),
+        NotificationChannel(id: "webhook", name: "Webhook", hasSettings: true),
     ]
+
+    /// 插件设置、通知渠道设置的演示表单。密钥都是假的。
+    static func managedConfig(for source: ManagedConfigModel.Source) -> ManagedConfig {
+        switch source {
+        case .channel:
+            return ManagedConfig(items: [
+                ManagedConfigItem(key: "server", name: "服务器地址", kind: .string, required: true,
+                                  defaultValue: .string("https://api.day.app")),
+                ManagedConfigItem(key: "device_key", name: "Device Key", kind: .string, required: true,
+                                  help: "在 Bark App 首页复制。"),
+                ManagedConfigItem(key: "level", name: "提醒级别", kind: .select, options: ["active", "timeSensitive", "passive"]),
+                ManagedConfigItem(key: "sound_on", name: "播放提示音", kind: .toggle, defaultValue: .bool(true)),
+            ], values: ["device_key": .string("demo-device-key"), "level": .string("timeSensitive")])
+        case .plugin(let short) where short == "tg-bot":
+            return ManagedConfig(items: [
+                ManagedConfigItem(key: "", name: "机器人", kind: .title),
+                ManagedConfigItem(key: "bot_token", name: "Bot Token", kind: .string, required: true),
+                ManagedConfigItem(key: "chat_id", name: "Chat ID", kind: .string),
+                ManagedConfigItem(key: "", name: "推送", kind: .title),
+                ManagedConfigItem(key: "watch", name: "关注的服务器", kind: .nodes),
+                ManagedConfigItem(key: "interval", name: "汇报间隔（分钟）", kind: .number, defaultValue: .int(60)),
+                ManagedConfigItem(key: "daily", name: "每天早上发日报", kind: .toggle, defaultValue: .bool(true)),
+                ManagedConfigItem(key: "template", name: "消息模板", kind: .textbox,
+                                  defaultValue: .string("{{name}} 现在 CPU {{cpu}}%，内存 {{mem}}%"),
+                                  help: "可以用 {{name}}、{{cpu}}、{{mem}}、{{net}}。"),
+            ], values: ["bot_token": .string("demo-bot-token"), "chat_id": .string("10086"),
+                        "watch": .array(nodes.prefix(3).map { .string($0.uuid) })])
+        case .plugin:
+            return ManagedConfig(items: [
+                ManagedConfigItem(key: "session_days", name: "绑定有效期（天）", kind: .number, defaultValue: .int(365),
+                                  help: "过期后手机要重新扫码。随时可以在绑定页面单独解绑。"),
+            ], values: [:])
+        }
+    }
 
     /// 地址都用文档专用网段。
     static let loginSessions: LoginSessions = {
@@ -352,9 +386,11 @@ enum DemoData {
 
     static let plugins = [
         PanelPlugin(short: "komari-app", name: "Komari App 扫码绑定", description: "用 Komari iOS App 扫码添加面板。",
-                    author: "awe0io", version: "1.0.0", enabled: true, running: true),
+                    author: "awe0io", version: "1.0.0", enabled: true, running: true,
+                    pages: [PluginPage(file: "pages/pair.html", title: "绑定 App")], hasSettings: true),
         PanelPlugin(short: "tg-bot", name: "Telegram 机器人", description: "在 Telegram 里查看服务器状态。",
-                    author: "komari", version: "0.3.2", enabled: true, running: true),
+                    author: "komari", version: "0.3.2", enabled: true, running: true,
+                    pages: [PluginPage(file: "index.html", title: "机器人状态")], hasSettings: true),
         PanelPlugin(short: "cf-ddns", name: "Cloudflare DDNS", description: "IP 变了自动更新 DNS 记录。",
                     author: "someone", version: "0.1.0", enabled: false, running: false),
     ]

@@ -21,6 +21,10 @@ extension View {
 struct NotificationSettingsView: View {
     let panel: PanelModel
 
+    @State private var composing = false
+    @State private var draftTitle = ""
+    @State private var draftMessage = ""
+
     private static let leadDays = [1, 3, 5, 7, 14, 30]
     private static let percentages = [50, 60, 70, 80, 90, 95, 100]
 
@@ -52,8 +56,14 @@ struct NotificationSettingsView: View {
                     }
                 }
                 .disabled(!settings.enabled)
+                if let channel = panel.channels.first(where: { $0.id == settings.method }), channel.hasSettings {
+                    NavigationLink(value: AdminRoute.channel(channel.id)) {
+                        Text("\(channel.name) 设置")
+                    }
+                    .disabled(!settings.enabled)
+                }
             } footer: {
-                Text("渠道的服务器地址、密钥这些在网页后台配置。")
+                Text("通知发到哪里。渠道的地址、密钥在下面一行里填。")
             }
 
             Section {
@@ -99,13 +109,38 @@ struct NotificationSettingsView: View {
                 .disabled(panel.isSendingTest || !settings.enabled)
                 .sensoryFeedback(.success, trigger: panel.testSentAt) { _, new in new != nil }
                 .motion(Motion.quick, value: panel.testSentAt)
+
+                Button {
+                    composing = true
+                } label: {
+                    Label("发一条通知", systemImage: "square.and.pencil")
+                }
+                .disabled(panel.isSendingTest || !settings.enabled)
             } footer: {
-                Text(panel.testSentAt != nil ? "已发送，看看有没有收到。" : "用上面的方式发一条测试通知。")
+                Text(panel.testSentAt != nil ? "已发送，看看有没有收到。" : "发一条测试通知，或者自己写一条（比如维护提醒）。")
             }
         }
         .listStyle(.insetGrouped)
         .pickerStyle(.menu)
         .motion(Motion.standard, value: settings.expireEnabled)
+        .alert("发一条通知", isPresented: $composing) {
+            TextField("标题", text: $draftTitle)
+            TextField("内容", text: $draftMessage, axis: .vertical)
+            Button("发送") {
+                let title = draftTitle, message = draftMessage
+                Task {
+                    if await panel.sendNotification(title: title, message: message) {
+                        draftTitle = ""
+                        draftMessage = ""
+                    }
+                }
+            }
+            .disabled(draftTitle.trimmingCharacters(in: .whitespaces).isEmpty
+                      && draftMessage.trimmingCharacters(in: .whitespaces).isEmpty)
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("用\(panel.channelName ?? "当前的通知方式")发出去。")
+        }
     }
 
     private func binding<T>(_ keyPath: WritableKeyPath<NotificationSettings, T>) -> Binding<T> {

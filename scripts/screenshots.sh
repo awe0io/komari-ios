@@ -172,3 +172,6 @@ shoot 36-admin-files-light light admin-files
 shoot 37-admin-account-light light admin-account
 shoot 38-admin-theme-market-light light admin-theme-market
 shoot 39-admin-plugin-market-light light admin-plugin-market
+shoot 41-admin-plugin-light light admin-plugin
+shoot 42-admin-plugin-dark dark admin-plugin
+shoot 43-admin-channel-light light admin-channel

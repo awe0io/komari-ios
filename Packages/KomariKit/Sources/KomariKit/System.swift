@@ -107,9 +107,13 @@ public struct PanelPlugin: Decodable, Identifiable, Hashable, Sendable {
     public var enabled: Bool
     public var running: Bool
     public var lastError: String?
+    /// 插件自带的页面（后台侧栏里那些）
+    public var pages: [PluginPage] = []
+    /// 插件声明了能在表单里改的设置
+    public var hasSettings = false
 
     public init(short: String, name: String, description: String? = nil, author: String? = nil, version: String? = nil,
-                enabled: Bool, running: Bool, lastError: String? = nil) {
+                enabled: Bool, running: Bool, lastError: String? = nil, pages: [PluginPage] = [], hasSettings: Bool = false) {
         self.short = short
         self.name = LocalizedText(name)
         self.description = description.map { LocalizedText($0) }
@@ -118,6 +122,8 @@ public struct PanelPlugin: Decodable, Identifiable, Hashable, Sendable {
         self.enabled = enabled
         self.running = running
         self.lastError = lastError
+        self.pages = pages
+        self.hasSettings = hasSettings
     }
 
     public init(from decoder: Decoder) throws {
@@ -131,10 +137,13 @@ public struct PanelPlugin: Decodable, Identifiable, Hashable, Sendable {
         enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? false
         running = (try? c.decodeIfPresent(Bool.self, forKey: .running)) ?? false
         lastError = try? c.decodeIfPresent(String.self, forKey: .lastError)
+        pages = ((try? c.decodeIfPresent([PluginPage].self, forKey: .pages)) ?? nil)?
+            .filter { $0.visibility == "admin" || $0.visibility == "public" } ?? []
+        hasSettings = ((try? c.decodeIfPresent(ManagedConfigDeclaration.self, forKey: .configuration)) ?? nil)?.hasFields ?? false
     }
 
     private enum CodingKeys: String, CodingKey {
-        case short, name, description, author, version, url, enabled, running, lastError
+        case short, name, description, author, version, url, enabled, running, lastError, pages, configuration
     }
 
     public var displayName: String {

@@ -240,6 +240,82 @@ extension View {
     }
 }
 
+extension View {
+    /// 悬浮玻璃之间的变形：同一个容器里带同一个 ID 的玻璃，状态切换时像水滴一样从一个形状流到另一个。
+    /// iOS 26 以前没有这种效果，照常淡入淡出。
+    @ViewBuilder
+    func glassMorphID<ID: Hashable & Sendable>(_ id: ID, in namespace: Namespace.ID) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            self.glassEffectID(id, in: namespace)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+
+    /// 系统按钮：iOS 26 是液态玻璃胶囊（空状态、出错时的“重试”这类），以前的系统是带边框的胶囊。
+    @ViewBuilder
+    func glassButton(prominent: Bool = false) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            if prominent {
+                self.buttonStyle(.glassProminent)
+            } else {
+                self.buttonStyle(.glass)
+            }
+        } else {
+            legacyCapsuleButton(prominent: prominent)
+        }
+        #else
+        legacyCapsuleButton(prominent: prominent)
+        #endif
+    }
+
+    @ViewBuilder
+    private func legacyCapsuleButton(prominent: Bool) -> some View {
+        if prominent {
+            self.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+        } else {
+            self.buttonStyle(.bordered).buttonBorderShape(.capsule)
+        }
+    }
+
+    /// 底栏往下滚时缩成小胶囊，往上滚再展开（iOS 26 的液态玻璃底栏）。
+    @ViewBuilder
+    func minimizesTabBarOnScroll() -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            self.tabBarMinimizeBehavior(.onScrollDown)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+}
+
+/// 几块挨着的悬浮玻璃放进同一个容器：一起取样背景、靠近时融在一起，配合 `glassMorphID` 变形。
+struct GlassCluster<Content: View>: View {
+    var spacing: CGFloat = 12
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) { content }
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
 /// 主要按钮：胶囊、最小高 50，等待时就地转圈。
 struct PrimaryButtonStyle: ButtonStyle {
     var isWorking = false
