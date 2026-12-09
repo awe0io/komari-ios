@@ -13,31 +13,26 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                // 面板：当前面板一张大行，下面是其他面板（点一下切换）和“添加面板”
+                // 面板：一行一个，点一下编辑；切换和删除在左滑、长按里（首页点标题也能切换）
                 Section {
-                    if let current = app.selected {
-                        Button { editing = current.id } label: {
-                            CurrentPanelRow(instance: current, dashboard: app.dashboard(for: current))
+                    ForEach(app.instances) { instance in
+                        let isCurrent = instance.id == app.selected?.id
+                        Button { editing = instance.id } label: {
+                            PanelRow(instance: instance, current: isCurrent ? app.dashboard(for: instance) : nil)
                         }
                         .buttonStyle(.plain)
-                        .swipeActions { deleteButton(current) }
-                    }
-                    ForEach(app.instances.filter { $0.id != app.selected?.id }) { instance in
-                        Button {
-                            withMotion(Motion.standard) { app.select(instance.id) }
-                        } label: {
-                            OtherPanelRow(instance: instance)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("切换到这个面板")
+                        .accessibilityValue(isCurrent ? "当前面板" : "")
+                        .accessibilityHint("编辑面板")
                         .swipeActions {
                             deleteButton(instance)
-                            Button("编辑") { editing = instance.id }
-                                .tint(Color(uiColor: .systemGray))
+                            if !isCurrent {
+                                Button("切换") { select(instance) }
+                                    .tint(Palette.accent)
+                            }
                         }
                         .contextMenu {
-                            Button("切换到这个面板", systemImage: "checkmark.circle") {
-                                withMotion(Motion.standard) { app.select(instance.id) }
+                            if !isCurrent {
+                                Button("切换到这个面板", systemImage: "checkmark.circle") { select(instance) }
                             }
                             Button("编辑", systemImage: "pencil") { editing = instance.id }
                             Button("删除", systemImage: "trash", role: .destructive) {
@@ -45,8 +40,6 @@ struct SettingsView: View {
                             }
                         }
                     }
-                    Button("添加面板") { adding = true }
-                        .foregroundStyle(Palette.accent)
                 }
 
                 Section {
@@ -86,6 +79,15 @@ struct SettingsView: View {
             .contentMargins(.top, 8, for: .scrollContent)
             .navigationTitle("设置")
             .toolbarTitleDisplayMode(.inlineLarge)
+            .toolbar {
+                // 系统工具栏按钮，iOS 26 下自动是液态玻璃
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { adding = true } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel("添加面板")
+                }
+            }
             .navigationDestination(item: $editing) { id in
                 InstanceEditorView(mode: .edit(id), allowsDelete: true)
                     .secondaryPage()
@@ -107,6 +109,10 @@ struct SettingsView: View {
         }
     }
 
+    private func select(_ instance: Instance) {
+        withMotion(Motion.standard) { app.select(instance.id) }
+    }
+
     private func deleteButton(_ instance: Instance) -> some View {
         Button("删除", role: .destructive) {
             withMotion(Motion.standard) { app.remove(instance.id) }
@@ -121,30 +127,29 @@ struct SettingsView: View {
     }
 }
 
-/// 当前面板（像系统设置里的账户那一行）：图标、名字，下面一行地址和在线情况。点一下编辑。
-private struct CurrentPanelRow: View {
+/// 面板的一行：名字，下面一行地址（和名字一样时不重复写）；当前面板前面加状态圆点并写在线数。
+private struct PanelRow: View {
     var instance: Instance
-    var dashboard: DashboardModel
+    /// 只有当前面板传进来，用来显示在线情况。
+    var current: DashboardModel?
 
     var body: some View {
-        HStack(spacing: 14) {
-            Image(systemName: "server.rack")
-                .font(.system(size: 22, weight: .medium))
-                .foregroundStyle(.white)
-                .frame(width: 48, height: 48)
-                .background(Palette.accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .accessibilityHidden(true)
+        HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(instance.name)
-                    .font(.system(size: 20, weight: .semibold))
+                    .font(Typo.body)
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
-                HStack(spacing: 6) {
-                    Circle().fill(tone).frame(width: 7, height: 7)
-                    Text(subtitle)
-                        .font(Typo.secondaryBody.monospacedDigit())
-                        .foregroundStyle(Palette.secondary)
-                        .lineLimit(1)
+                if !details.isEmpty {
+                    HStack(spacing: 6) {
+                        if current != nil {
+                            Circle().fill(tone).frame(width: 7, height: 7)
+                        }
+                        Text(details)
+                            .font(Typo.caption.monospacedDigit())
+                            .foregroundStyle(Palette.secondary)
+                            .lineLimit(1)
+                    }
                 }
             }
             Spacer(minLength: 0)
@@ -153,49 +158,30 @@ private struct CurrentPanelRow: View {
                 .foregroundStyle(Palette.tertiary.opacity(0.6))
                 .accessibilityHidden(true)
         }
-        .padding(.vertical, 4)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityValue("当前面板")
-        .accessibilityHint("编辑面板")
     }
 
-    private var subtitle: String {
-        let state: String
-        if dashboard.error != nil {
-            state = "连不上"
-        } else if dashboard.hasLoaded {
-            state = "\(dashboard.onlineCount)/\(dashboard.nodes.count) 在线"
-        } else {
-            state = "连接中"
+    private var details: String {
+        var parts: [String] = []
+        if instance.address != instance.name { parts.append(instance.address) }
+        if let current {
+            if current.error != nil {
+                parts.append("连不上")
+            } else if current.hasLoaded {
+                parts.append("当前 · \(current.onlineCount)/\(current.nodes.count) 在线")
+            } else {
+                parts.append("当前 · 连接中")
+            }
         }
-        return "\(instance.address) · \(state)"
+        return parts.joined(separator: " · ")
     }
 
     private var tone: Color {
-        if dashboard.error != nil { return Palette.danger }
-        guard dashboard.hasLoaded else { return Palette.surfaceMuted }
-        return dashboard.onlineCount < dashboard.nodes.count ? Palette.warning : Palette.success
-    }
-}
-
-/// 其他面板的一行：名字，下面一行地址。点一下切换过去。
-private struct OtherPanelRow: View {
-    var instance: Instance
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(instance.name)
-                .font(Typo.body)
-                .foregroundStyle(Palette.text)
-                .lineLimit(1)
-            Text(instance.address)
-                .font(Typo.caption)
-                .foregroundStyle(Palette.secondary)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
+        guard let current else { return .clear }
+        if current.error != nil { return Palette.danger }
+        guard current.hasLoaded else { return Palette.surfaceMuted }
+        return current.onlineCount < current.nodes.count ? Palette.warning : Palette.success
     }
 }
 
