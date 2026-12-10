@@ -292,9 +292,10 @@ struct PingTaskEditorView: View {
         debounce = Task {
             try? await Task.sleep(for: .seconds(0.8))
             guard !Task.isCancelled else { return }
-            if await admin.saveTask(snapshot, original: original) {
-                self.original = snapshot
-            }
+            // 基准马上推进到这次提交的内容：在它回来之前又改回原值，下一次提交也认得出是改动
+            self.original = snapshot
+            let ok = await admin.saveTask(snapshot, original: original)
+            if !ok, self.original == snapshot { self.original = original }
         }
     }
 

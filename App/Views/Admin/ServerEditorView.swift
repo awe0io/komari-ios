@@ -342,9 +342,11 @@ struct ServerEditorView: View {
         debounce = Task {
             try? await Task.sleep(for: .seconds(0.8))
             guard !Task.isCancelled, let settings = draft?.settings(), let original else { return }
-            if await admin.save(uuid, settings: settings, original: original) {
-                self.original = settings
-            }
+            // 基准马上推进到这次提交的内容：在它回来之前又改回原值，下一次提交也认得出是改动
+            self.original = settings
+            let ok = await admin.save(uuid, settings: settings, original: original)
+            // 失败就退回基准，下次连同这次的改动一起再交
+            if !ok, self.original == settings { self.original = original }
         }
     }
 

@@ -100,17 +100,17 @@ final class SystemModel {
         let earlier = siteQueue
         let queue = Task {
             await earlier?.value
-            // 后面又改过：那一次会把所有改动一起提交
-            guard self.site == settings, let base = self.confirmedSite else { return }
+            // 后面又改过：那一次会把所有改动一起提交。主题走单独的接口，换主题不算
+            guard Self.sameIgnoringTheme(self.site, settings), let base = self.confirmedSite else { return }
             do {
                 let changes = settings.changes(from: base)
                 if !changes.isEmpty { try await self.dashboard.authorizedClient().editSettings(changes) }
                 self.confirmedSite = settings
             } catch {
-                if self.site == settings {
+                if Self.sameIgnoringTheme(self.site, settings) {
                     var restored = base
                     // 主题走单独的接口，不跟着退
-                    restored.theme = settings.theme
+                    restored.theme = self.site?.theme ?? settings.theme
                     self.site = restored
                 }
                 self.toast = "没能保存站点设置：\(AdminModel.message(error))"
@@ -121,6 +121,12 @@ final class SystemModel {
             await queue.value
             if self.siteQueue == queue { self.siteQueue = nil }
         }
+    }
+
+    private static func sameIgnoringTheme(_ current: SiteSettings?, _ settings: SiteSettings) -> Bool {
+        guard var current else { return false }
+        current.theme = settings.theme
+        return current == settings
     }
 
     func setTheme(_ short: String) {
