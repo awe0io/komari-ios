@@ -117,6 +117,8 @@ struct PingTaskEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var task = PingTaskConfig(defaultOn: true)
     @State private var didLoad = false
+    /// 打开时（和每次保存成功后）的任务；只提交相对它改过的字段
+    @State private var original = PingTaskConfig()
     @State private var isWorking = false
     @State private var didDelete = false
     @State private var toast: String?
@@ -278,17 +280,33 @@ struct PingTaskEditorView: View {
         case .edit(let id):
             guard let existing = admin.task(id) else { return }
             task = existing
+            original = existing
             didLoad = true
         }
     }
 
     private func scheduleSave() {
         debounce?.cancel()
-        let snapshot = task
         debounce = Task {
             try? await Task.sleep(for: .seconds(0.8))
             guard !Task.isCancelled else { return }
-            await admin.saveTask(snapshot)
+            // 等完再读：等待期间前一次保存失败的话，基准已经被它退回了
+            let snapshot = task
+            let original = self.original
+            // 基准马上推进到这次提交的内容：在它回来之前又改回原值，下一次提交也认得出是改动
+            self.original = snapshot
+            let ok = await admin.saveTask(snapshot, original: original)
+            // 失败：这次改过、之后也没有更新的提交再改过的字段，在基准里退回旧值
+            if !ok {
+                var base = self.original
+                func restore<T: Equatable>(_ key: WritableKeyPath<PingTaskConfig, T>) {
+                    if snapshot[keyPath: key] != original[keyPath: key], base[keyPath: key] == snapshot[keyPath: key] {
+                        base[keyPath: key] = original[keyPath: key]
+                    }
+                }
+                restore(\.name); restore(\.clients); restore(\.defaultOn); restore(\.type); restore(\.target); restore(\.interval)
+                self.original = base
+            }
         }
     }
 
@@ -297,7 +315,8 @@ struct PingTaskEditorView: View {
         guard !isAdding, didLoad, !didDelete else { return }
         let admin = self.admin
         let snapshot = task
-        Task { await admin.saveTask(snapshot) }
+        let original = self.original
+        Task { await admin.saveTask(snapshot, original: original) }
     }
 
     private func add() {

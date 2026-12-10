@@ -573,11 +573,14 @@ final class PanelWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, W
     // MARK: window.KomariApp
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        // 只听面板自己页面的
+        // 只听面板自己页面的：协议、主机、端口都要一样（同主机别的端口上的服务是另一个站）
         let origin = message.frameInfo.securityOrigin
-        let host = origin.host.lowercased()
-        guard host == panel.host?.lowercased(),
-              origin.protocol.lowercased() == panel.scheme?.lowercased(),
+        var source = URLComponents()
+        source.scheme = origin.protocol.lowercased()
+        source.host = origin.host.lowercased()
+        // WKSecurityOrigin 用 0 表示默认端口
+        source.port = origin.port == 0 ? nil : origin.port
+        guard let sourceURL = source.url, PanelWeb.isSameSite(sourceURL, as: panel),
               let body = message.body as? [String: Any],
               let action = body["action"] as? String else { return }
         switch action {

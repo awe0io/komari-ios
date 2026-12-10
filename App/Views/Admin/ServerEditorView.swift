@@ -11,6 +11,8 @@ struct ServerEditorView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var draft: ServerDraft?
+    /// 打开时（和每次保存成功后）的设置；只提交相对它改过的字段
+    @State private var original: ClientSettings?
     @State private var debounce: Task<Void, Never>?
     @State private var copyingCommand = false
     @State private var copied = false
@@ -251,7 +253,8 @@ struct ServerEditorView: View {
                 }
             ))
             .tint(Palette.success)
-            if config.enable {
+            .disabled(admin.notificationsUnavailable)
+            if config.enable && !admin.notificationsUnavailable {
                 Picker("宽限期", selection: Binding(
                     get: { config.gracePeriod },
                     set: { seconds in
@@ -269,7 +272,11 @@ struct ServerEditorView: View {
         } header: {
             Text("通知")
         } footer: {
-            Text("掉线超过宽限期才通知，通知渠道在网页后台设置。")
+            if admin.notificationsUnavailable {
+                Text("没能取到这台的离线通知设置，下拉管理页刷新后再改。")
+            } else {
+                Text("掉线超过宽限期才通知，通知渠道在网页后台设置。")
+            }
         }
     }
 
@@ -325,25 +332,34 @@ struct ServerEditorView: View {
 
     private func loadDraft() {
         guard draft == nil, let client = admin.client(uuid) else { return }
-        draft = ServerDraft(ClientSettings(client))
+        let settings = ClientSettings(client)
+        original = settings
+        draft = ServerDraft(settings)
     }
 
     private func scheduleSave() {
         debounce?.cancel()
         debounce = Task {
             try? await Task.sleep(for: .seconds(0.8))
-            guard !Task.isCancelled, let settings = draft?.settings() else { return }
-            await admin.save(uuid, settings: settings)
+            guard !Task.isCancelled, let settings = draft?.settings(), let original else { return }
+            // 基准马上推进到这次提交的内容：在它回来之前又改回原值，下一次提交也认得出是改动
+            self.original = settings
+            let ok = await admin.save(uuid, settings: settings, original: original)
+            // 失败：这次改过、之后也没有更新的提交再改过的字段，在基准里退回旧值，
+            // 之后的保存和离开页面时的补交都会带上它们
+            if !ok, let current = self.original {
+                self.original = current.restoring(failed: settings, original: original)
+            }
         }
     }
 
     /// 离开页面时把还没提交的改动交掉。
     private func flush() {
         debounce?.cancel()
-        guard !didDelete, let settings = draft?.settings() else { return }
+        guard !didDelete, let settings = draft?.settings(), let original else { return }
         let admin = self.admin
         let uuid = self.uuid
-        Task { await admin.save(uuid, settings: settings) }
+        Task { await admin.save(uuid, settings: settings, original: original) }
     }
 
     private func copyCommand() {

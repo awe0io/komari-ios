@@ -121,7 +121,13 @@ struct ServerDraft: Equatable {
 
     // MARK: - 换算
 
-    private static var calendar: Calendar { Calendar.current }
+    /// 年月日换算一律用公历（本地时区）：系统用佛历、和历时，Calendar.current 的“年”和面板的 UTC 公历对不上。
+    /// 日期选择器自己会按用户的历法显示。
+    private static var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        return calendar
+    }
 
     private static var utc: Calendar {
         var calendar = Calendar(identifier: .gregorian)

@@ -53,7 +53,9 @@ struct Headline: Codable, Hashable {
             }
         }
         if let (server, title, value) = hot.max(by: { $0.2 < $1.2 }) {
-            return Headline(text: "\(server.name) \(title)用到 \(Int((value * 100).rounded()))%", detail: "其他服务器都正常", tone: .warning)
+            let others = Set(hot.map { $0.0.id }).subtracting([server.id]).count
+            let detail = others == 0 ? "其他服务器都正常" : "另外还有 \(others) 台用量过高"
+            return Headline(text: "\(server.name) \(title)用到 \(Int((value * 100).rounded()))%", detail: detail, tone: .warning)
         }
         let soon = servers
             .compactMap { server in server.expiresAt.map { (server, $0) } }

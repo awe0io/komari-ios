@@ -147,6 +147,12 @@ final class ManagedConfigTests: XCTestCase {
         XCTAssertTrue(PanelWeb.isSameSite(URL(string: "https://panel.test:443/admin")!, as: base))
         XCTAssertFalse(PanelWeb.isSameSite(URL(string: "http://panel.test/admin")!, as: base))
         XCTAssertFalse(PanelWeb.isSameSite(URL(string: "https://other.test/admin")!, as: base))
+        XCTAssertFalse(PanelWeb.isSameSite(URL(string: "https://panel.test:8443/admin")!, as: base))
+
+        // 片段保留成片段，不转成 %23
+        XCTAssertEqual(PanelWeb.url(base, path: "/status#details").absoluteString, "https://panel.test/status#details")
+        XCTAssertEqual(PanelWeb.url(base, path: "/app?x=1#/route/a").fragment, "/route/a")
+        XCTAssertEqual(PanelWeb.url(base, path: "/a b").absoluteString, "https://panel.test/a%20b")
     }
 
     func testPlainNumber() {

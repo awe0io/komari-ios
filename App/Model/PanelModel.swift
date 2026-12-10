@@ -43,6 +43,12 @@ final class PanelModel {
     @ObservationIgnored private var logQuery = ""
     @ObservationIgnored private var sessionRemovalTimer: Task<Void, Never>?
     @ObservationIgnored private var notificationQueue: Task<Void, Never>?
+    /// 面板上确认保存过的通知设置；排队的保存都和它比，失败也退回它。
+    @ObservationIgnored private var confirmedNotification: NotificationSettings?
+    /// 本机改过几次通知设置；重新加载期间改过，就不拿旧快照盖掉。
+    @ObservationIgnored private var notificationEdits = 0
+    /// 每次从第一页重新加载日志加一，旧的翻页请求回来就丢掉。
+    @ObservationIgnored private var logGeneration = 0
     @ObservationIgnored private var pollTask: Task<Void, Never>?
 
     init(dashboard: DashboardModel) {
@@ -74,13 +80,17 @@ final class PanelModel {
 
     func loadNotification() async {
         guard !isDemo else { return }
+        let edits = notificationEdits
         let api = await dashboard.authorizedClient()
         do {
             async let settingsTask = api.notificationSettings()
             async let channelsTask = api.notificationChannels()
             let settings = try await settingsTask
             channels = (try? await channelsTask) ?? channels
-            notification = settings
+            if edits == notificationEdits, notificationQueue == nil {
+                notification = settings
+                confirmedNotification = settings
+            }
             notificationError = nil
         } catch is CancellationError {
             return
@@ -94,21 +104,31 @@ final class PanelModel {
         return channels.first { $0.id == method }?.name ?? method
     }
 
-    /// 改了立即生效，依次提交；失败就退回上一次成功的设置。
+    /// 改了立即生效，依次提交；每次都和面板上确认过的设置比，失败就退回它。
     func saveNotification(_ settings: NotificationSettings) {
-        guard let previous = notification, previous != settings else { return }
+        guard let current = notification, current != settings else { return }
+        if confirmedNotification == nil { confirmedNotification = current }
         notification = settings
+        notificationEdits += 1
         guard !isDemo else { return }
         let earlier = notificationQueue
-        notificationQueue = Task { [weak self] in
+        let queue = Task {
             await earlier?.value
-            guard let self else { return }
+            // 后面又改过：那一次会把所有改动一起提交
+            guard self.notification == settings, let base = self.confirmedNotification else { return }
             do {
-                try await self.dashboard.authorizedClient().editSettings(settings.changes(from: previous))
+                let changes = settings.changes(from: base)
+                if !changes.isEmpty { try await self.dashboard.authorizedClient().editSettings(changes) }
+                self.confirmedNotification = settings
             } catch {
-                if self.notification == settings { self.notification = previous }
+                if self.notification == settings { self.notification = base }
                 self.toast = "没能保存通知设置：\(AdminModel.message(error))"
             }
+        }
+        notificationQueue = queue
+        Task {
+            await queue.value
+            if self.notificationQueue == queue { self.notificationQueue = nil }
         }
     }
 
@@ -199,7 +219,8 @@ final class PanelModel {
         commitSessionRemoval()
         let others = (sessions?.data ?? []).filter { !isCurrent($0) }
         guard !others.isEmpty else { return }
-        sessions?.data.removeAll { !isCurrent($0) }
+        // 先算好再删：removeAll 的判断里再读 sessions 会同时访问崩溃
+        sessions?.data.removeAll { others.contains($0) }
         guard !isDemo else { return }
         let api = await dashboard.authorizedClient()
         var failed: [LoginSession] = []
@@ -244,6 +265,7 @@ final class PanelModel {
     /// 从第一页重新加载；`query` 搜内容、IP。
     func reloadLogs(query: String) async {
         guard !isDemo else { return }
+        logGeneration += 1
         logQuery = query
         logPage = 0
         await loadMoreLogs(reset: true)
@@ -255,21 +277,24 @@ final class PanelModel {
     }
 
     private func loadMoreLogs(reset: Bool) async {
+        let generation = logGeneration
+        let pageNumber = logPage + 1
         isLoadingLogs = true
-        defer { isLoadingLogs = false }
+        defer { if generation == logGeneration { isLoadingLogs = false } }
         let query = logQuery
         do {
-            let page = try await dashboard.authorizedClient().logs(page: logPage + 1, limit: 50, query: query)
-            guard query == logQuery else { return }
+            let page = try await dashboard.authorizedClient().logs(page: pageNumber, limit: 50, query: query)
+            guard generation == logGeneration else { return }
             if reset { logs = [] }
             let known = Set(logs.map(\.id))
             logs += page.logs.filter { !known.contains($0.id) }
             logTotal = page.total
-            logPage += 1
+            logPage = pageNumber
             logsError = nil
         } catch is CancellationError {
             return
         } catch {
+            guard generation == logGeneration else { return }
             logsError = (error as? KomariError) ?? .transport(error.localizedDescription)
         }
         hasLoadedLogs = true
@@ -330,8 +355,11 @@ final class PanelModel {
     private func poll(taskId: String) {
         endBackgroundTask()
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "exec") { [weak self] in
-            // 系统在主线程上调这个回调
-            MainActor.assumeIsolated { self?.endBackgroundTask() }
+            // 系统在主线程上调这个回调。后台时间到了，App 随时会被挂起，先把实时活动收尾，别一直显示“正在执行”
+            MainActor.assumeIsolated {
+                self?.updateActivity(ending: true)
+                self?.endBackgroundTask()
+            }
         }
         pollTask = Task { [weak self] in
             let deadline = Date().addingTimeInterval(120)

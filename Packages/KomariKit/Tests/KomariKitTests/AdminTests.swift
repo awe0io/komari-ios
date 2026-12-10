@@ -83,6 +83,50 @@ final class AdminTests: XCTestCase {
         XCTAssertEqual(Set(params.keys), ["uuid", "name", "hidden", "tags", "traffic_limit", "expired_at"])
     }
 
+    func testHugeTrafficLimitDoesNotCrash() {
+        var original = ClientSettings()
+        original.trafficLimit = 0
+        var edited = original
+        edited.trafficLimit = 10_000_000 * 1024 * 1024 * 1024 * 1024
+        XCTAssertEqual(edited.changes(from: original)["traffic_limit"], .int(Int64.max))
+        XCTAssertEqual(ClientSettings.bytes(Double(Int64.max)), Int64.max)
+        XCTAssertEqual(ClientSettings.bytes(-5), 0)
+        XCTAssertEqual(ClientSettings.bytes(.infinity), Int64.max)
+        XCTAssertEqual(ClientSettings.bytes(1536.4), 1536)
+    }
+
+    func testMergingOnlyTakesFieldsTheEditorChanged() {
+        var original = ClientSettings()
+        original.name = "old"
+        original.remark = "r"
+        // 别处已经把名字改成了 new
+        var current = original
+        current.name = "new"
+        // 编辑页拿的是旧快照，只改了备注
+        var edited = original
+        edited.remark = "r2"
+        let merged = current.merging(edited, since: original)
+        XCTAssertEqual(merged.name, "new")
+        XCTAssertEqual(merged.remark, "r2")
+        XCTAssertEqual(merged.changes(from: current), ["remark": .string("r2")])
+    }
+
+    func testRestoringOnlyRollsBackFieldsNoNewerSubmissionChanged() {
+        var a = ClientSettings()
+        a.name = "A"
+        a.remark = "x"
+        var b = a
+        b.name = "B"
+        // 基准已经被更新的提交推进：名字到了 C，备注还是失败那次的值
+        var baseline = b
+        baseline.name = "C"
+        b.remark = "y"
+        baseline.remark = "y"
+        let restored = baseline.restoring(failed: b, original: a)
+        XCTAssertEqual(restored.name, "C")
+        XCTAssertEqual(restored.remark, "x")
+    }
+
     func testClearingExpirySendsNull() throws {
         var original = ClientSettings()
         original.expiredAt = Date(timeIntervalSince1970: 1_798_761_600)
