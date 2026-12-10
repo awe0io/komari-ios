@@ -72,10 +72,16 @@ final class DashboardModel {
     /// 管理操作用：账号密码方式先确认会话还有效，过期了自动重新登录。
     /// 等登录的时候用户可能改了面板地址，所以先记下当前面板，返回的客户端始终连它，
     /// 不会把旧面板的操作（比如按编号删任务）发到新地址上。
+    /// 期间连接换了（钥匙串里的会话可能已经是新面板的），就不带凭据，让这个过期的操作直接失败，
+    /// 免得把新面板的会话发给旧地址。
     func authorizedClient() async -> KomariClient {
         let instance = self.instance
+        let generation = self.generation
         if instance.auth == .password {
             await ensureSession(for: instance)
+        }
+        guard generation == self.generation else {
+            return KomariClient(baseURL: instance.url, credential: .none)
         }
         return KomariClient(baseURL: instance.url, credential: instance.credential)
     }
@@ -155,6 +161,7 @@ final class DashboardModel {
 
     /// 账号密码方式：会话失效时用保存的密码自动重新登录。需要两步验证码时只能等用户来填。
     private func ensureSession(for instance: Instance) async {
+        let generation = self.generation
         if let token = instance.secret(.session) {
             let client = KomariClient(baseURL: instance.url, credential: .session(token))
             if let me = try? await client.me(), me.isLoggedIn {
@@ -172,6 +179,8 @@ final class DashboardModel {
                 username: instance.username,
                 password: password
             )
+            // 登录期间换了面板：这是旧面板的会话，别写进钥匙串盖掉新的
+            guard generation == self.generation else { return }
             instance.setSecret(token, .session)
             authIssue = nil
         } catch let error as KomariError where error.isAuthProblem {
