@@ -660,9 +660,10 @@ struct TrafficCycleView: View {
         .motion(Motion.standard, value: draft.mode)
     }
 
+    /// 和上次载入或提交的值比，不和面板数据比：提交还没回来时改回原值，也算一次要提交的改动。
     private var hasChanges: Bool {
-        guard let traffic = system.traffic[uuid], let draft else { return false }
-        return draft != TrafficCycleUpdate(traffic)
+        guard system.traffic[uuid] != nil, let draft else { return false }
+        return draft != baseline
     }
 
     private func draftBinding<T>(_ keyPath: WritableKeyPath<TrafficCycleUpdate, T>) -> Binding<T> {
