@@ -287,11 +287,12 @@ struct PingTaskEditorView: View {
 
     private func scheduleSave() {
         debounce?.cancel()
-        let snapshot = task
-        let original = self.original
         debounce = Task {
             try? await Task.sleep(for: .seconds(0.8))
             guard !Task.isCancelled else { return }
+            // 等完再读：等待期间前一次保存失败的话，基准已经被它退回了
+            let snapshot = task
+            let original = self.original
             // 基准马上推进到这次提交的内容：在它回来之前又改回原值，下一次提交也认得出是改动
             self.original = snapshot
             let ok = await admin.saveTask(snapshot, original: original)
