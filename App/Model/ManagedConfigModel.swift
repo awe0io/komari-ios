@@ -24,7 +24,10 @@ final class ManagedConfigModel {
     private(set) var savedAt: Date?
     var toast: String?
 
+    /// 已经提交（或正在提交）的内容，用来判断还有没有没交的改动
     @ObservationIgnored private var saved: ManagedConfig?
+    /// 面板上确认存好的内容；提交失败退回它，而不是退回排在前面、还没确认的那次
+    @ObservationIgnored private var confirmed: ManagedConfig?
     @ObservationIgnored private var debounce: Task<Void, Never>?
     @ObservationIgnored private var queue: Task<Void, Never>?
 
@@ -46,6 +49,7 @@ final class ManagedConfigModel {
         if isDemo {
             config = config ?? DemoData.managedConfig(for: source)
             saved = config
+            confirmed = config
             return
         }
         do {
@@ -58,6 +62,7 @@ final class ManagedConfigModel {
             // 正在改的时候不拿面板上的旧值盖掉
             if !hasUnsavedChanges { config = loaded }
             saved = loaded
+            confirmed = loaded
             loadError = nil
         } catch is CancellationError {
             return
@@ -92,18 +97,18 @@ final class ManagedConfigModel {
 
     private func commit() {
         guard let config, config.missingRequired.isEmpty, hasUnsavedChanges else { return }
-        let previous = saved
         saved = config
         guard !isDemo else {
+            confirmed = config
             savedAt = Date()
             return
         }
         let payload = config.payload
         let source = source
         let earlier = queue
-        queue = Task { [weak self] in
+        // 强引用 self：离开页面后设置页的模型就没人持有了，排着的提交也得交完
+        queue = Task {
             await earlier?.value
-            guard let self else { return }
             self.isSaving = true
             defer { self.isSaving = false }
             do {
@@ -112,13 +117,15 @@ final class ManagedConfigModel {
                 case .plugin(let short): try await api.setPluginConfiguration(short, values: payload)
                 case .channel(let id): try await api.setChannelConfiguration(id, values: payload)
                 }
+                self.confirmed = config
                 self.savedAt = Date()
             } catch {
                 // 只在这次提交的还是当前内容时才退回，后面又改了的就不动
-                if self.config?.payload == payload, let previous {
-                    self.config = previous
+                if self.config?.payload == payload, let confirmed = self.confirmed {
+                    self.config = confirmed
                 }
-                self.saved = previous
+                // 后面排着的提交会自己处理；没有的话把基准退回面板上的值，离开页面时还会再交
+                if self.saved?.payload == payload { self.saved = self.confirmed }
                 self.toast = "没能保存设置：\(AdminModel.message(error))"
             }
         }

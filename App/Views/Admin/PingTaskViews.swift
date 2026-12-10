@@ -117,6 +117,8 @@ struct PingTaskEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var task = PingTaskConfig(defaultOn: true)
     @State private var didLoad = false
+    /// 打开时（和每次保存成功后）的任务；只提交相对它改过的字段
+    @State private var original = PingTaskConfig()
     @State private var isWorking = false
     @State private var didDelete = false
     @State private var toast: String?
@@ -278,6 +280,7 @@ struct PingTaskEditorView: View {
         case .edit(let id):
             guard let existing = admin.task(id) else { return }
             task = existing
+            original = existing
             didLoad = true
         }
     }
@@ -285,10 +288,13 @@ struct PingTaskEditorView: View {
     private func scheduleSave() {
         debounce?.cancel()
         let snapshot = task
+        let original = self.original
         debounce = Task {
             try? await Task.sleep(for: .seconds(0.8))
             guard !Task.isCancelled else { return }
-            await admin.saveTask(snapshot)
+            if await admin.saveTask(snapshot, original: original) {
+                self.original = snapshot
+            }
         }
     }
 
@@ -297,7 +303,8 @@ struct PingTaskEditorView: View {
         guard !isAdding, didLoad, !didDelete else { return }
         let admin = self.admin
         let snapshot = task
-        Task { await admin.saveTask(snapshot) }
+        let original = self.original
+        Task { await admin.saveTask(snapshot, original: original) }
     }
 
     private func add() {

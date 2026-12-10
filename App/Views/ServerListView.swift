@@ -22,19 +22,19 @@ struct ServerListView: View {
     /// 置顶的单独放最上面一组，其余按面板的分组；选了别的排序时不分组，按指标排成一列。
     private var sections: [DashboardModel.NodeGroup] {
         let groups = model.groups(matching: query)
-            .map { DashboardModel.NodeGroup(title: $0.title, entries: $0.entries.filter(filter.includes)) }
+            .map { DashboardModel.NodeGroup(title: $0.title, entries: $0.entries.filter(filter.includes), id: $0.id) }
             .filter { !$0.entries.isEmpty }
         if sort != .panel {
             let all = groups.flatMap(\.entries).sorted(by: sort.ascending)
-            return all.isEmpty ? [] : [DashboardModel.NodeGroup(title: sort.title, entries: all)]
+            return all.isEmpty ? [] : [DashboardModel.NodeGroup(title: sort.title, entries: all, id: "sorted")]
         }
         let pinned = groups.flatMap(\.entries).filter { style($0)?.pinned == true }
         guard !pinned.isEmpty else { return groups }
         let ids = Set(pinned.map(\.id))
         let rest = groups
-            .map { DashboardModel.NodeGroup(title: $0.title, entries: $0.entries.filter { !ids.contains($0.id) }) }
+            .map { DashboardModel.NodeGroup(title: $0.title, entries: $0.entries.filter { !ids.contains($0.id) }, id: $0.id) }
             .filter { !$0.entries.isEmpty }
-        return [DashboardModel.NodeGroup(title: "置顶", entries: pinned)] + rest
+        return [DashboardModel.NodeGroup(title: "置顶", entries: pinned, id: "pinned")] + rest
     }
 
     private func style(_ entry: DashboardModel.Entry) -> ServerStyle? {
@@ -116,7 +116,10 @@ struct ServerListView: View {
                                     // 整张卡片可点，不要系统行尾的箭头
                                     NavigationLink(value: entry.node.uuid) { EmptyView() }
                                         .opacity(0)
+                                        .accessibilityHidden(true)
                                 }
+                                // 透明的链接读屏点不到，给卡片本身一个打开详情的动作
+                                .accessibilityAction { onOpen(entry.node.uuid) }
                                 .contextMenu { menu(for: entry) }
                                 .swipeActions(edge: .leading) {
                                     let pinned = style(entry)?.pinned == true

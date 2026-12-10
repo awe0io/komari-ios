@@ -90,6 +90,12 @@ final class AppModel {
         save()
     }
 
+    /// 密钥变了：实时数据清掉重拉，管理数据（包括之前的登录失败）也丢掉，下次打开重新加载。
+    func credentialsChanged(for instance: Instance) {
+        dashboard(for: instance).credentialsChanged()
+        admins[instance.id] = nil
+    }
+
     /// 扫码绑定：向面板领取这台手机专属的会话，保存面板并切换过去。
     /// 同一个面板已经添加过时，改成扫码绑定并换上新会话，不重复添加。
     func pair(with link: PairingLink) async throws -> Instance {
@@ -108,7 +114,7 @@ final class AppModel {
             existing.setSecret(claim.sessionToken, .session)
             existing.setSecret(nil, .password)
             update(existing)
-            dashboard(for: existing).credentialsChanged()
+            credentialsChanged(for: existing)
             select(existing.id)
             return existing
         }

@@ -48,6 +48,10 @@ final class SystemModel {
     private(set) var isBackingUp = false
 
     @ObservationIgnored private var siteQueue: Task<Void, Never>?
+    /// 面板上确认保存过的站点设置；排队的保存都和它比，失败也退回它。
+    @ObservationIgnored private var confirmedSite: SiteSettings?
+    /// 本机改过几次站点设置；重新加载期间改过，就不拿旧快照盖掉。
+    @ObservationIgnored private var siteEdits = 0
 
     init(dashboard: DashboardModel) {
         self.dashboard = dashboard
@@ -67,13 +71,17 @@ final class SystemModel {
 
     func loadSite() async {
         guard !isDemo else { return }
+        let edits = siteEdits
         let api = await dashboard.authorizedClient()
         do {
             async let settingsTask = api.siteSettings()
             async let themesTask = api.themes()
             let settings = try await settingsTask
             themes = (try? await themesTask) ?? themes
-            site = settings
+            if edits == siteEdits, siteQueue == nil {
+                site = settings
+                confirmedSite = settings
+            }
             siteError = nil
         } catch is CancellationError {
             return
@@ -82,21 +90,36 @@ final class SystemModel {
         }
     }
 
-    /// 改了立即生效，依次提交；失败就退回上一次成功的设置。
+    /// 改了立即生效，依次提交；每次都和面板上确认过的设置比，失败就退回它。
     func saveSite(_ settings: SiteSettings) {
-        guard let previous = site, previous != settings else { return }
+        guard let current = site, current != settings else { return }
+        if confirmedSite == nil { confirmedSite = current }
         site = settings
+        siteEdits += 1
         guard !isDemo else { return }
         let earlier = siteQueue
-        siteQueue = Task { [weak self] in
+        let queue = Task {
             await earlier?.value
-            guard let self else { return }
+            // 后面又改过：那一次会把所有改动一起提交
+            guard self.site == settings, let base = self.confirmedSite else { return }
             do {
-                try await self.dashboard.authorizedClient().editSettings(settings.changes(from: previous))
+                let changes = settings.changes(from: base)
+                if !changes.isEmpty { try await self.dashboard.authorizedClient().editSettings(changes) }
+                self.confirmedSite = settings
             } catch {
-                if self.site == settings { self.site = previous }
+                if self.site == settings {
+                    var restored = base
+                    // 主题走单独的接口，不跟着退
+                    restored.theme = settings.theme
+                    self.site = restored
+                }
                 self.toast = "没能保存站点设置：\(AdminModel.message(error))"
             }
+        }
+        siteQueue = queue
+        Task {
+            await queue.value
+            if self.siteQueue == queue { self.siteQueue = nil }
         }
     }
 

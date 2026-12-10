@@ -165,11 +165,33 @@ public struct ClientSettings: Hashable, Sendable {
         if price != original.price { out["price"] = .double(price) }
         if billingCycle != original.billingCycle { out["billing_cycle"] = .int(Int64(billingCycle)) }
         if trafficLimit != original.trafficLimit {
-            out["traffic_limit"] = .int(Int64(max(0, trafficLimit.rounded())))
+            out["traffic_limit"] = .int(Self.bytes(trafficLimit))
         }
         if expiredAt != original.expiredAt {
             out["expired_at"] = expiredAt.map { .string(KomariDate.format($0)) } ?? .null
         }
+        return out
+    }
+
+    /// 流量限额换成整数字节。填了特别大的数（比如一千万 TB）也不能让 Int64 转换崩溃，封顶到 Int64.max。
+    public static func bytes(_ value: Double) -> Int64 {
+        guard value.isFinite else { return value > 0 ? .max : 0 }
+        let rounded = max(0, value.rounded())
+        // Double(Int64.max) 实际是 2^63，等于它也会溢出
+        return rounded < Double(Int64.max) ? Int64(rounded) : .max
+    }
+
+    /// 只把 `edited` 相对 `original` 改过的字段叠到自己身上。
+    /// 编辑页打开时拿的是旧快照，没动过的字段不能把别处已经保存的新值盖回去。
+    public func merging(_ edited: ClientSettings, since original: ClientSettings) -> ClientSettings {
+        var out = self
+        func take<T: Equatable>(_ key: WritableKeyPath<ClientSettings, T>) {
+            if edited[keyPath: key] != original[keyPath: key] { out[keyPath: key] = edited[keyPath: key] }
+        }
+        take(\.name); take(\.region); take(\.group); take(\.tags); take(\.hidden)
+        take(\.remark); take(\.publicRemark); take(\.price); take(\.currency)
+        take(\.billingCycle); take(\.expiredAt); take(\.autoRenewal)
+        take(\.trafficLimit); take(\.trafficLimitType)
         return out
     }
 

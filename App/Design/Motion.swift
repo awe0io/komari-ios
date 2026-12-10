@@ -8,7 +8,7 @@ import UIKit
 /// - spring：出现、消失、状态切换的强调过渡（约 360ms 的弹簧）
 /// - data：实时数据变化（数字滚动、进度条），350ms
 ///
-/// 系统开了“减弱动态效果”时，位移和缩放一律不做，只保留淡入淡出。
+/// 系统开了“减弱动态效果”时不做动画：宽度、位置、排序直接变到位（换个时长依然是位移动画）。
 enum Motion {
     static let quick = Animation.easeOut(duration: 0.12)
     static let standard = Animation.easeInOut(duration: 0.22)
@@ -17,9 +17,9 @@ enum Motion {
 
     static var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
 
-    /// 减弱动态效果时换成短淡入淡出。
-    static func resolved(_ animation: Animation) -> Animation {
-        reduceMotion ? .easeInOut(duration: 0.15) : animation
+    /// 减弱动态效果时不做动画。
+    static func resolved(_ animation: Animation) -> Animation? {
+        reduceMotion ? nil : animation
     }
 }
 
@@ -35,7 +35,7 @@ private struct MotionModifier<Value: Equatable>: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        content.animation(reduceMotion ? .easeInOut(duration: 0.15) : animation, value: value)
+        content.animation(reduceMotion ? nil : animation, value: value)
     }
 }
 

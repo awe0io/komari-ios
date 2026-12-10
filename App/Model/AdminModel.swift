@@ -12,6 +12,8 @@ final class AdminModel {
     private(set) var clients: [ManagedClient] = []
     private(set) var pingTasks: [PingTaskConfig] = []
     private(set) var notifications: [String: OfflineNotificationConfig] = [:]
+    /// 离线通知没取到：编辑页不显示假的“已关闭”，也不让改，免得盖掉面板上的设置。
+    private(set) var notificationsUnavailable = false
     private(set) var hasLoaded = false
     private(set) var isLoading = false
     /// 加载失败的原因，在页面里原地显示。
@@ -34,6 +36,11 @@ final class AdminModel {
     @ObservationIgnored private var clientRemovalTimer: Task<Void, Never>?
     @ObservationIgnored private var taskRemovalTimer: Task<Void, Never>?
     @ObservationIgnored private var queues: [String: Task<Void, Never>] = [:]
+    /// 撤销时间已过、删除请求还没回来的；刷新列表时也别让它们冒回来。
+    @ObservationIgnored private var deletingClients: Set<String> = []
+    @ObservationIgnored private var deletingTasks: Set<Int> = []
+    /// 面板上确认保存过的离线通知；失败时退回它，而不是退回还没确认的上一次改动。
+    @ObservationIgnored private var confirmedNotifications: [String: OfflineNotificationConfig] = [:]
 
     init(dashboard: DashboardModel) {
         self.dashboard = dashboard
@@ -72,15 +79,26 @@ final class AdminModel {
             let notifications = try? await notificationsTask
             // 列表接口会带上 agent 令牌，用不到，不留在内存里；等着撤销的那一项先别显示回来
             self.clients = clients
-                .filter { $0.uuid != pendingClientRemoval?.uuid }
+                .filter { $0.uuid != pendingClientRemoval?.uuid && !deletingClients.contains($0.uuid) }
                 .map { client in
                     var client = client
                     client.token = nil
                     return client
                 }
-            self.pingTasks = tasks.filter { $0.id != pendingTaskRemoval?.id }.sorted(by: Self.taskOrder)
+            self.pingTasks = tasks
+                .filter { $0.id != pendingTaskRemoval?.id && !deletingTasks.contains($0.id) }
+                .sorted(by: Self.taskOrder)
             if let notifications {
-                self.notifications = Dictionary(notifications.map { ($0.client, $0) }, uniquingKeysWith: { _, new in new })
+                let loaded = Dictionary(notifications.map { ($0.client, $0) }, uniquingKeysWith: { _, new in new })
+                // 正在提交的那几台保留本机的改动
+                let saving = Set(queues.keys.filter { $0.hasPrefix("notify-") }.map { String($0.dropFirst(7)) })
+                var merged = loaded
+                for client in saving { merged[client] = self.notifications[client] }
+                self.notifications = merged
+                confirmedNotifications = loaded
+                notificationsUnavailable = false
+            } else if !hasLoaded || notificationsUnavailable {
+                notificationsUnavailable = true
             }
             loadError = nil
         } catch is CancellationError {
@@ -115,27 +133,32 @@ final class AdminModel {
         return new
     }
 
-    /// 提交服务器设置。和本机记录的上一次成功提交比较，只发改过的字段；同一台的提交依次进行。
-    func save(_ uuid: String, settings: ClientSettings) async {
+    /// 提交服务器设置。只提交编辑页相对它打开时（`original`）改过的字段，
+    /// 再和本机记录的最新设置比较，只发真正变了的；同一台的提交依次进行。成功返回 true。
+    @discardableResult
+    func save(_ uuid: String, settings edited: ClientSettings, original: ClientSettings) async -> Bool {
         await enqueue("client-\(uuid)") { [self] in
-            guard let current = client(uuid) else { return }
-            var settings = settings
+            guard let current = client(uuid) else { return false }
+            let base = ClientSettings(current)
+            var settings = base.merging(edited, since: original)
             // 名字不能清空，清空了就保持原来的
             if settings.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 settings.name = current.name ?? ""
             }
-            let changes = settings.changes(from: ClientSettings(current))
-            guard !changes.isEmpty else { return }
+            let changes = settings.changes(from: base)
+            guard !changes.isEmpty else { return true }
             do {
                 if !isDemo {
                     try await dashboard.authorizedClient().editClient(uuid, changes: changes)
                 }
                 apply(settings, to: uuid)
                 refreshDashboard()
+                return true
             } catch is CancellationError {
-                return
+                return false
             } catch {
                 toast = "没能保存“\(current.displayName)”：\(Self.message(error))"
+                return false
             }
         }
     }
@@ -166,11 +189,16 @@ final class AdminModel {
         guard let removed = pendingClientRemoval else { return }
         pendingClientRemoval = nil
         guard !isDemo else { return }
+        deletingClients.insert(removed.uuid)
         Task {
+            defer { deletingClients.remove(removed.uuid) }
             do {
                 try await dashboard.authorizedClient().removeClient(removed.uuid)
+                // 期间的刷新可能把它带回来了
+                clients.removeAll { $0.uuid == removed.uuid }
                 refreshDashboard()
             } catch {
+                guard !clients.contains(where: { $0.uuid == removed.uuid }) else { return }
                 clients.append(removed)
                 clients.sort(by: ManagedClient.displayOrder)
                 toast = "没能删除“\(removed.displayName)”：\(Self.message(error))"
@@ -254,18 +282,26 @@ final class AdminModel {
         notifications[uuid] ?? OfflineNotificationConfig(client: uuid)
     }
 
-    /// 开关和宽限期立即生效，失败时退回。
+    /// 开关和宽限期立即生效，依次提交（每次都是完整的设置）；失败时退回面板上确认过的设置。
     func setNotification(_ config: OfflineNotificationConfig) {
-        let previous = notifications[config.client]
-        guard previous != config else { return }
+        guard !notificationsUnavailable, notifications[config.client] != config else { return }
+        if confirmedNotifications[config.client] == nil {
+            confirmedNotifications[config.client] = notifications[config.client]
+        }
         notifications[config.client] = config
         guard !isDemo else { return }
+        let key = "notify-\(config.client)"
         Task {
-            await enqueue("notify-\(config.client)") { [self] in
+            await enqueue(key) { [self] in
+                // 后面又改过：交给最新那一次提交
+                guard notifications[config.client] == config else { return }
                 do {
                     try await dashboard.authorizedClient().setOfflineNotification(config)
+                    confirmedNotifications[config.client] = config
                 } catch {
-                    notifications[config.client] = previous
+                    if notifications[config.client] == config {
+                        notifications[config.client] = confirmedNotifications[config.client]
+                    }
                     toast = "没能保存离线通知：\(Self.message(error))"
                 }
             }
@@ -286,12 +322,21 @@ final class AdminModel {
         refreshDashboard()
     }
 
-    /// 提交延迟任务的改动，同一个任务的提交依次进行。
-    func saveTask(_ task: PingTaskConfig) async {
-        let task = Self.cleaned(task)
-        guard task.isValid else { return }
-        await enqueue("task-\(task.id)") { [self] in
-            guard let index = pingTasks.firstIndex(where: { $0.id == task.id }), pingTasks[index] != task else { return }
+    /// 提交延迟任务的改动：只把编辑页相对它打开时（`original`）改过的字段叠到最新的任务上，
+    /// 免得旧快照把已经保存的改动盖回去。同一个任务的提交依次进行。成功返回 true。
+    @discardableResult
+    func saveTask(_ edited: PingTaskConfig, original: PingTaskConfig) async -> Bool {
+        let edited = Self.cleaned(edited)
+        let original = Self.cleaned(original)
+        return await enqueue("task-\(edited.id)") { [self] in
+            guard let current = pingTasks.first(where: { $0.id == edited.id }) else { return false }
+            var task = current
+            func take<T: Equatable>(_ key: WritableKeyPath<PingTaskConfig, T>) {
+                if edited[keyPath: key] != original[keyPath: key] { task[keyPath: key] = edited[keyPath: key] }
+            }
+            take(\.name); take(\.clients); take(\.defaultOn); take(\.type); take(\.target); take(\.interval)
+            guard task.isValid else { return false }
+            guard task != current else { return true }
             do {
                 if !isDemo {
                     try await dashboard.authorizedClient().editPingTask(task)
@@ -300,10 +345,12 @@ final class AdminModel {
                     pingTasks[index] = task
                 }
                 refreshDashboard()
+                return true
             } catch is CancellationError {
-                return
+                return false
             } catch {
                 toast = "没能保存“\(task.name)”：\(Self.message(error))"
+                return false
             }
         }
     }
@@ -333,11 +380,15 @@ final class AdminModel {
         guard let removed = pendingTaskRemoval else { return }
         pendingTaskRemoval = nil
         guard !isDemo else { return }
+        deletingTasks.insert(removed.id)
         Task {
+            defer { deletingTasks.remove(removed.id) }
             do {
                 try await dashboard.authorizedClient().deletePingTasks([removed.id])
+                pingTasks.removeAll { $0.id == removed.id }
                 refreshDashboard()
             } catch {
+                guard !pingTasks.contains(where: { $0.id == removed.id }) else { return }
                 pingTasks.append(removed)
                 pingTasks.sort(by: Self.taskOrder)
                 toast = "没能删除“\(removed.name)”：\(Self.message(error))"
@@ -359,14 +410,18 @@ final class AdminModel {
     // MARK: - 工具
 
     /// 同一个对象的提交排队依次发，免得先发的请求后到，把新的改动盖掉。
-    private func enqueue(_ key: String, _ operation: @escaping @MainActor () async -> Void) async {
+    @discardableResult
+    private func enqueue<T: Sendable>(_ key: String, _ operation: @escaping @MainActor () async -> T) async -> T {
         let previous = queues[key]
         let task = Task { @MainActor in
             await previous?.value
-            await operation()
+            return await operation()
         }
-        queues[key] = task
-        await task.value
+        let marker = Task { @MainActor in _ = await task.value }
+        queues[key] = marker
+        let result = await task.value
+        if queues[key] == marker { queues[key] = nil }
+        return result
     }
 
     /// 改完让服务器列表马上反映出来。

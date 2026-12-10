@@ -70,6 +70,8 @@ struct TerminalScreen: View {
     @State private var state: TerminalConnection.State = .connecting
     @State private var askingCode = false
     @State private var code = ""
+    /// 页面还在不在。登录、查两步验证都要等网络，期间用户可能已经关掉了终端，回来就不能再连
+    @State private var isActive = false
     @Namespace private var glass
 
     private var name: String {
@@ -110,10 +112,15 @@ struct TerminalScreen: View {
                 Text("账号开了两步验证，打开终端前要输入验证码。")
             }
             .task {
+                isActive = true
                 connection.onState = { state = $0 }
                 await start()
             }
-            .onDisappear { connection.close() }
+            .onAppear { isActive = true }
+            .onDisappear {
+                isActive = false
+                connection.close()
+            }
             .motion(Motion.standard, value: state)
             .sensoryFeedback(.success, trigger: state == .ready) { _, ready in ready }
     }
@@ -183,13 +190,20 @@ struct TerminalScreen: View {
             }
             return
         }
+        guard isActive else { return }
         state = .connecting
         let api = await admin.dashboard.authorizedClient()
         let trimmed = code.trimmingCharacters(in: .whitespaces)
-        if trimmed.isEmpty, let me = try? await api.me(), me.hasTwoFactor {
-            askingCode = true
-            return
+        if trimmed.isEmpty {
+            let me = try? await api.me()
+            guard isActive, !Task.isCancelled else { return }
+            if me?.hasTwoFactor == true {
+                askingCode = true
+                return
+            }
         }
+        // 已经离开页面就别再开一个看不见的远程 shell
+        guard isActive, !Task.isCancelled else { return }
         connection.connect(api.terminalRequest(uuid, twoFactorCode: trimmed.isEmpty ? nil : trimmed))
         code = ""
     }
@@ -526,24 +540,32 @@ struct FileBrowserView: View {
     }
 
     private func uploadFile(_ picked: URL) async {
-        // 选来的文件可能在别的 App 的沙盒里，先拷一份到临时目录
-        let accessing = picked.startAccessingSecurityScopedResource()
-        defer { if accessing { picked.stopAccessingSecurityScopedResource() } }
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let local = folder.appendingPathComponent(picked.lastPathComponent)
-        do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try FileManager.default.copyItem(at: picked, to: local)
-        } catch {
-            toast = "读不了这个文件：\(error.localizedDescription)"
-            return
-        }
-        defer { try? FileManager.default.removeItem(at: folder) }
-
         let progress = upload
         progress.name = picked.lastPathComponent
         progress.value = 0
         defer { progress.value = nil }
+
+        // 选来的文件可能在别的 App 的沙盒里，先拷一份到临时目录。
+        // 大文件、云端文件拷起来很慢，放到后台线程，别卡住界面；拷完才放开访问权限
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let local = folder.appendingPathComponent(picked.lastPathComponent)
+        let staged = await Task.detached(priority: .userInitiated) { () -> String? in
+            let accessing = picked.startAccessingSecurityScopedResource()
+            defer { if accessing { picked.stopAccessingSecurityScopedResource() } }
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try FileManager.default.copyItem(at: picked, to: local)
+                return nil
+            } catch {
+                return error.localizedDescription
+            }
+        }.value
+        defer { try? FileManager.default.removeItem(at: folder) }
+        if let staged {
+            toast = "读不了这个文件：\(staged)"
+            return
+        }
+
         do {
             if admin.isDemo {
                 for step in 1...10 {

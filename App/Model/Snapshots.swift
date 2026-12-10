@@ -43,9 +43,18 @@ extension AppModel {
 
     /// 把当前面板写成小组件快照。前台每 30 秒最多写一次，个性化改了立刻写。
     func writeSnapshot(force: Bool = false) {
-        guard !isDemo, let instance = selected else { return }
+        guard !isDemo else { return }
+        guard let instance = selected else {
+            // 面板都删了：小组件不能一直显示已经删掉的面板
+            if SnapshotStore.load() != nil {
+                SnapshotStore.save(nil)
+                WidgetCenter.shared.reloadAllTimelines()
+            }
+            return
+        }
         let model = dashboard(for: instance)
-        guard model.hasLoaded, !model.nodes.isEmpty else { return }
+        // 拉取成功就写，服务器全删了也写（空列表）；出错又没有数据时保留上一次的
+        guard model.hasLoaded, model.error == nil || !model.nodes.isEmpty else { return }
         guard force || Date().timeIntervalSince(lastSnapshotAt) > 30 else { return }
         lastSnapshotAt = Date()
         SnapshotStore.save(PanelSnapshot(

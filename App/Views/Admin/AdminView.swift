@@ -53,7 +53,9 @@ struct AdminView: View {
                 }
                 .tabBar(hiddenWhen: !path.isEmpty)
         }
-        .task(id: app.selected?.id) {
+        .pluginApproval(admin?.system)
+        // 改了地址、登录方式或密钥，管理数据会换成新的一份；跟着它重新加载，不能只看面板 ID
+        .task(id: admin.map { ObjectIdentifier($0) }) {
             guard let admin else { return }
             async let clients: Void = admin.loadIfNeeded()
             async let notification: Void = admin.panel.loadNotification()

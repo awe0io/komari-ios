@@ -17,6 +17,8 @@ struct QRScannerView: View {
     @State private var access = CameraAccess.current
     @State private var torchOn = false
     @State private var found = false
+    /// 扫到后等取景框变绿再回调；用户这时点了关闭就取消，不再打开绑定页
+    @State private var scanCallback: Task<Void, Never>?
 
     private let hasTorch = CameraAccess.hasTorch
     private var showsTorch: Bool { demo || (access == .authorized && hasTorch) }
@@ -37,8 +39,10 @@ struct QRScannerView: View {
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     // 先让取景框变绿、收一下，看清“扫到了”，再关掉相机页
                     withMotion(Motion.spring) { found = true }
-                    Task {
+                    scanCallback?.cancel()
+                    scanCallback = Task {
                         try? await Task.sleep(for: .seconds(0.35))
+                        guard !Task.isCancelled else { return }
                         onScan(value)
                     }
                 }
@@ -77,6 +81,7 @@ struct QRScannerView: View {
             }
         }
         .onDisappear {
+            scanCallback?.cancel()
             if torchOn { CameraAccess.setTorch(false) }
         }
     }

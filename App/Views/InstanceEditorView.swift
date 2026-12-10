@@ -335,7 +335,7 @@ struct InstanceEditorView: View {
 
         app.update(instance)
         if secretsChanged {
-            app.dashboard(for: instance).credentialsChanged()
+            app.credentialsChanged(for: instance)
         }
     }
 
@@ -383,7 +383,7 @@ struct InstanceEditorView: View {
                     instance.setSecret(value, kind)
                 }
                 app.update(instance)
-                app.dashboard(for: instance).credentialsChanged()
+                app.credentialsChanged(for: instance)
                 address = url.absoluteString
                 password = instance.secret(.password) ?? password
                 twoFactor = ""

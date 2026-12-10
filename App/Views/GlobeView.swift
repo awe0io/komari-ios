@@ -64,7 +64,8 @@ struct GlobeView: View {
         let sum = points.reduce(SIMD3<Double>.zero, +)
         let lat = atan2(sum.y, (sum.x * sum.x + sum.z * sum.z).squareRoot())
         let lon = atan2(-sum.z, sum.x) * 180 / .pi
-        return (GlobeGeometry.yaw(centering: lon + 16), min(max(lat - 0.23, 0.1), Self.pitchLimit))
+        // 南半球的服务器（新西兰、智利）要往下倾，不然会落在卡片下边被裁掉
+        return (GlobeGeometry.yaw(centering: lon + 16), min(max(lat - 0.23, -Self.pitchLimit), Self.pitchLimit))
     }
 
     private func angles(at date: Date) -> (yaw: Double, pitch: Double) {
@@ -102,14 +103,17 @@ struct GlobeView: View {
         let side = lastSide
         guard side > 0 else { return }
         let projection = Projection(size: CGSize(width: side, height: side), angles: angles(at: Date()))
-        let hit = markers
-            .compactMap { marker -> (String, CGFloat)? in
+        let candidates = markers
+            .compactMap { marker -> (id: String, distance: CGFloat, depth: Double)? in
                 guard let p = projection.project(GlobeGeometry.point(lat: marker.lat, lon: marker.lon)), p.depth > 0.15 else { return nil }
                 let distance = hypot(p.point.x - location.x, p.point.y - location.y)
-                return distance < 26 ? (marker.id, distance) : nil
+                return distance < 26 ? (marker.id, distance, p.depth) : nil
             }
-            .min { $0.1 < $1.1 }
-        if let hit { onSelect(hit.0) }
+        // 点在图标（连光圈）上时选画在最上面的那个，和看到的一致；都没点中再选最近的
+        let ring = Self.iconSize / 2 + 4
+        let hit = candidates.filter { $0.distance <= ring }.max { $0.depth < $1.depth }
+            ?? candidates.min { $0.distance < $1.distance }
+        if let hit { onSelect(hit.id) }
     }
 
     /// Canvas 画的时候记下边长，点选时用。
@@ -331,11 +335,14 @@ enum GlobeGeometry {
         GlobeData.countries[code]
     }
 
-    /// 同一个国家有好几台时，绕着国家标注点错开一点（向日葵排法），不叠在一起。
+    /// 同一个国家有好几台时，绕着国家标注点错开（向日葵排法），不叠在一起。
+    /// 260 点的地球上 1° 大约 2.2 点，图标 20 点宽，所以间隔按 10° 算；经度越靠两极越密，按纬度放宽。
     static func spread(_ coordinate: (Double, Double), index: Int) -> (Double, Double) {
         guard index > 0 else { return coordinate }
         let angle = Double(index) * 2.4
-        let distance = 3.2 * Double(index).squareRoot()
-        return (coordinate.0 + distance * sin(angle), coordinate.1 + distance * cos(angle))
+        let distance = 10 * Double(index).squareRoot()
+        let lat = min(max(coordinate.0 + distance * sin(angle), -85), 85)
+        let stretch = 1 / max(cos(coordinate.0 * .pi / 180), 0.3)
+        return (lat, coordinate.1 + distance * cos(angle) * stretch)
     }
 }

@@ -298,7 +298,13 @@ public enum PanelWeb {
         var base = panel.absoluteString
         while base.hasSuffix("/") { base.removeLast() }
         let suffix = path.hasPrefix("/") ? path : "/" + path
-        let encoded = suffix.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? suffix
+        // “#”后面是片段（前端路由常用），分开转义，不能把“#”本身转成 %23
+        let parts = suffix.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
+        func encode(_ text: Substring) -> String {
+            String(text).addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? String(text)
+        }
+        var encoded = encode(parts[0])
+        if parts.count > 1 { encoded += "#" + encode(parts[1]) }
         return URL(string: base + encoded) ?? panel
     }
 

@@ -225,14 +225,6 @@ struct PluginsView: View {
         } message: { _ in
             Text("插件和它保存的数据都会从面板上删掉。")
         }
-        .alert("插件申请的权限变了", isPresented: approvalBinding, presenting: system.pluginNeedingApproval) { plugin in
-            Button("允许并启用") {
-                system.setPlugin(plugin, enabled: true, approved: true)
-            }
-            Button("取消", role: .cancel) {}
-        } message: { plugin in
-            Text("“\(plugin.displayName)”更新后要的权限和上次不一样。不确定的话，先在网页后台看看它要了哪些权限。")
-        }
         .onAppear { if system.isDemo { LaunchOptions.signalReady() } }
     }
 
@@ -286,9 +278,32 @@ struct PluginsView: View {
     private var deletingBinding: Binding<Bool> {
         Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
     }
+}
 
-    private var approvalBinding: Binding<Bool> {
-        Binding(get: { system.pluginNeedingApproval != nil }, set: { if !$0 { system.pluginNeedingApproval = nil } })
+/// 启用插件时权限变了，要用户确认。挂在管理页的导航栈外面：插件列表和插件详情页都会触发，
+/// 放在列表页上的话，从详情页打开时弹框被压在后面。
+private struct PluginApprovalAlert: ViewModifier {
+    let system: SystemModel?
+
+    func body(content: Content) -> some View {
+        content.alert("插件申请的权限变了", isPresented: binding, presenting: system?.pluginNeedingApproval) { plugin in
+            Button("允许并启用") {
+                system?.setPlugin(plugin, enabled: true, approved: true)
+            }
+            Button("取消", role: .cancel) {}
+        } message: { plugin in
+            Text("“\(plugin.displayName)”更新后要的权限和上次不一样。不确定的话，先在网页后台看看它要了哪些权限。")
+        }
+    }
+
+    private var binding: Binding<Bool> {
+        Binding(get: { system?.pluginNeedingApproval != nil }, set: { if !$0 { system?.pluginNeedingApproval = nil } })
+    }
+}
+
+extension View {
+    func pluginApproval(_ system: SystemModel?) -> some View {
+        modifier(PluginApprovalAlert(system: system))
     }
 }
 
@@ -508,7 +523,11 @@ struct TrafficCycleView: View {
 
     @State private var draft: TrafficCycleUpdate?
     @State private var anchor = Date()
+    /// 只是等停顿的计时，改了就取消；真正的提交放在 `saveQueue` 里，不会被取消
     @State private var debounce: Task<Void, Never>?
+    @State private var saveQueue: Task<Void, Never>?
+    /// 表单上次和面板对齐时的值（载入或提交时）；之后又改过，面板数据刷新也不覆盖
+    @State private var baseline: TrafficCycleUpdate?
     @State private var confirmingReset = false
     @State private var saved = 0
 
@@ -533,7 +552,9 @@ struct TrafficCycleView: View {
         .navigationTitle("流量周期")
         .navigationBarTitleDisplayMode(.inline)
         .task { await system.loadTraffic(uuid) }
-        .onChange(of: system.traffic[uuid], initial: true) { resetDraft() }
+        .onChange(of: system.traffic[uuid], initial: true) {
+            if draft == nil || draft == baseline { resetDraft() }
+        }
         // 改了就保存：停顿片刻后提交，离开页面时补交
         .onChange(of: draft) {
             debounce?.cancel()
@@ -541,12 +562,12 @@ struct TrafficCycleView: View {
             debounce = Task {
                 try? await Task.sleep(for: .seconds(0.8))
                 guard !Task.isCancelled else { return }
-                await save()
+                submit()
             }
         }
         .onDisappear {
             debounce?.cancel()
-            if hasChanges { Task { await save() } }
+            if hasChanges { submit() }
         }
         .sensoryFeedback(.success, trigger: saved)
         .confirmationDialog("从现在重新统计？", isPresented: $confirmingReset, titleVisibility: .visible) {
@@ -655,17 +676,30 @@ struct TrafficCycleView: View {
         guard let traffic = system.traffic[uuid] else { return }
         let update = TrafficCycleUpdate(traffic)
         draft = update
+        baseline = update
         anchor = update.anchorDate.flatMap { Self.anchorFormat.date(from: $0) } ?? traffic.cycleStart ?? Date()
     }
 
-    private func save() async {
-        guard var draft, hasChanges else { return }
-        if draft.mode == .fixedDays, (draft.anchorDate ?? "").isEmpty {
-            draft.anchorDate = Self.anchorFormat.string(from: anchor)
+    /// 排在上一次提交后面依次发，免得两次请求打架。
+    private func submit() {
+        let earlier = saveQueue
+        saveQueue = Task {
+            await earlier?.value
+            await save()
         }
-        if await system.saveTraffic(uuid, draft) {
+    }
+
+    private func save() async {
+        guard let submitted = draft, hasChanges else { return }
+        var update = submitted
+        if update.mode == .fixedDays, (update.anchorDate ?? "").isEmpty {
+            update.anchorDate = Self.anchorFormat.string(from: anchor)
+        }
+        baseline = submitted
+        if await system.saveTraffic(uuid, update) {
             saved += 1
-        } else {
+        } else if draft == submitted {
+            // 提交期间又改过的话保留新的改动，等下一次提交
             resetDraft()
         }
     }
