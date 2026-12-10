@@ -111,6 +111,22 @@ final class AdminTests: XCTestCase {
         XCTAssertEqual(merged.changes(from: current), ["remark": .string("r2")])
     }
 
+    func testRestoringOnlyRollsBackFieldsNoNewerSubmissionChanged() {
+        var a = ClientSettings()
+        a.name = "A"
+        a.remark = "x"
+        var b = a
+        b.name = "B"
+        // 基准已经被更新的提交推进：名字到了 C，备注还是失败那次的值
+        var baseline = b
+        baseline.name = "C"
+        b.remark = "y"
+        baseline.remark = "y"
+        let restored = baseline.restoring(failed: b, original: a)
+        XCTAssertEqual(restored.name, "C")
+        XCTAssertEqual(restored.remark, "x")
+    }
+
     func testClearingExpirySendsNull() throws {
         var original = ClientSettings()
         original.expiredAt = Date(timeIntervalSince1970: 1_798_761_600)

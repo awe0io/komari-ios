@@ -195,6 +195,22 @@ public struct ClientSettings: Hashable, Sendable {
         return out
     }
 
+    /// 一次提交（`failed`，相对 `original`）失败了：它改过的字段退回旧值，
+    /// 但之后又有更新的提交改过的字段（自己身上已经不是 `failed` 的值）不动。
+    public func restoring(failed: ClientSettings, original: ClientSettings) -> ClientSettings {
+        var out = self
+        func back<T: Equatable>(_ key: WritableKeyPath<ClientSettings, T>) {
+            if failed[keyPath: key] != original[keyPath: key], self[keyPath: key] == failed[keyPath: key] {
+                out[keyPath: key] = original[keyPath: key]
+            }
+        }
+        back(\.name); back(\.region); back(\.group); back(\.tags); back(\.hidden)
+        back(\.remark); back(\.publicRemark); back(\.price); back(\.currency)
+        back(\.billingCycle); back(\.expiredAt); back(\.autoRenewal)
+        back(\.trafficLimit); back(\.trafficLimitType)
+        return out
+    }
+
     /// “web; db ,,cache” → “web;db;cache”
     public static func normalizedTags(_ raw: String) -> String {
         raw.split(whereSeparator: { $0 == ";" || $0 == "," || $0 == "，" || $0 == "；" })

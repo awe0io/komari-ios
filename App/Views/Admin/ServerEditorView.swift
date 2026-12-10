@@ -345,10 +345,10 @@ struct ServerEditorView: View {
             // 基准马上推进到这次提交的内容：在它回来之前又改回原值，下一次提交也认得出是改动
             self.original = settings
             let ok = await admin.save(uuid, settings: settings, original: original)
-            // 失败：只把这次改过的字段在基准里退回旧值（后面排着的保存可能已经推进了基准），
+            // 失败：这次改过、之后也没有更新的提交再改过的字段，在基准里退回旧值，
             // 之后的保存和离开页面时的补交都会带上它们
             if !ok, let current = self.original {
-                self.original = current.merging(original, since: settings)
+                self.original = current.restoring(failed: settings, original: original)
             }
         }
     }

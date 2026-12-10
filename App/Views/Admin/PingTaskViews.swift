@@ -295,11 +295,13 @@ struct PingTaskEditorView: View {
             // 基准马上推进到这次提交的内容：在它回来之前又改回原值，下一次提交也认得出是改动
             self.original = snapshot
             let ok = await admin.saveTask(snapshot, original: original)
-            // 失败：只把这次改过的字段在基准里退回旧值，之后的保存和离开时的补交都会带上它们
+            // 失败：这次改过、之后也没有更新的提交再改过的字段，在基准里退回旧值
             if !ok {
                 var base = self.original
                 func restore<T: Equatable>(_ key: WritableKeyPath<PingTaskConfig, T>) {
-                    if snapshot[keyPath: key] != original[keyPath: key] { base[keyPath: key] = original[keyPath: key] }
+                    if snapshot[keyPath: key] != original[keyPath: key], base[keyPath: key] == snapshot[keyPath: key] {
+                        base[keyPath: key] = original[keyPath: key]
+                    }
                 }
                 restore(\.name); restore(\.clients); restore(\.defaultOn); restore(\.type); restore(\.target); restore(\.interval)
                 self.original = base
