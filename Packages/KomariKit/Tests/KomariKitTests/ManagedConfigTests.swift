@@ -153,6 +153,58 @@ final class ManagedConfigTests: XCTestCase {
         XCTAssertEqual(PanelWeb.url(base, path: "/status#details").absoluteString, "https://panel.test/status#details")
         XCTAssertEqual(PanelWeb.url(base, path: "/app?x=1#/route/a").fragment, "/route/a")
         XCTAssertEqual(PanelWeb.url(base, path: "/a b").absoluteString, "https://panel.test/a%20b")
+        // 已经转义过的不再转一遍
+        XCTAssertEqual(PanelWeb.url(base, path: "/a%20b?q=%E4%B8%AD").absoluteString, "https://panel.test/a%20b?q=%E4%B8%AD")
+
+        XCTAssertNil(PluginPage(file: nil, title: "x", type: "redirect", url: "/../admin").address(plugin: "p", panel: base))
+        XCTAssertNotNil(PluginPage(file: nil, title: "x", type: "redirect", url: "/status?x=..").address(plugin: "p", panel: base))
+        XCTAssertNil(PluginPage(file: "a\\b.html", title: "x").address(plugin: "p", panel: base))
+        XCTAssertNil(PluginPage(file: "index.html", title: "x").address(plugin: "..", panel: base))
+        XCTAssertNil(PluginPage(file: "index.html", title: "x").address(plugin: "a/b", panel: base))
+    }
+
+    func testOriginCheckHandlesIPv6AndDefaultPorts() {
+        let v6 = URL(string: "http://[fd00::1]:25774/")!
+        XCTAssertTrue(PanelWeb.isSameOrigin(scheme: "http", host: "fd00::1", port: 25774, as: v6))
+        XCTAssertTrue(PanelWeb.isSameOrigin(scheme: "http", host: "[FD00::1]", port: 25774, as: v6))
+        XCTAssertFalse(PanelWeb.isSameOrigin(scheme: "http", host: "fd00::1", port: 80, as: v6))
+        XCTAssertTrue(PanelWeb.isSameOrigin(scheme: "https", host: "panel.test", port: 0, as: base))
+        XCTAssertTrue(PanelWeb.isSameOrigin(scheme: "HTTPS", host: "Panel.Test", port: 443, as: base))
+        XCTAssertFalse(PanelWeb.isSameOrigin(scheme: "https", host: "panel.test", port: 8443, as: base))
+        XCTAssertTrue(PanelWeb.isSameHost(URL(string: "http://panel.test:9000/")!, as: base))
+        XCTAssertFalse(PanelWeb.isSameHost(URL(string: "https://other.test/")!, as: base))
+
+        XCTAssertEqual(PanelWeb.origin(v6), "http://[fd00::1]:25774")
+        XCTAssertEqual(PanelWeb.origin(URL(string: "https://Panel.Test:443/komari/")!), "https://panel.test")
+        XCTAssertEqual(PanelWeb.origin(URL(string: "http://panel.test:8080")!), "http://panel.test:8080")
+
+        let sub = URL(string: "https://example.com/komari/")!
+        XCTAssertTrue(PanelWeb.isLogout(URL(string: "https://panel.test/api/logout")!, panel: base))
+        XCTAssertTrue(PanelWeb.isLogout(URL(string: "https://example.com/komari/api/logout?x=1")!, panel: sub))
+        XCTAssertFalse(PanelWeb.isLogout(URL(string: "https://panel.test/api/login")!, panel: base))
+        XCTAssertFalse(PanelWeb.isLogout(URL(string: "https://other.test/api/logout")!, panel: base))
+    }
+
+    func testNumbersMustBeNumbersBeforeSaving() {
+        let items = [
+            ManagedConfigItem(key: "days", name: "Days", kind: .number, defaultValue: .int(7)),
+            ManagedConfigItem(key: "limit", name: "Limit", kind: .number, required: true),
+        ]
+        var config = ManagedConfig(items: items, values: ["days": .string("-"), "limit": .int(3)])
+        XCTAssertEqual(config.invalidNumbers.map(\.key), ["days"])
+        XCTAssertFalse(config.isComplete)
+
+        // 清空可选数字项：存默认值，不存空文字
+        config.values["days"] = .string("")
+        XCTAssertTrue(config.isComplete)
+        XCTAssertEqual(config.payload["days"], .int(7))
+
+        config.values["limit"] = .string(" ")
+        XCTAssertEqual(config.missingRequired.map(\.key), ["limit"])
+
+        XCTAssertNil(JSONValue.string("nan").number)
+        XCTAssertNil(JSONValue.double(.infinity).number)
+        XCTAssertEqual(JSONValue.string("1,5").number, 1.5)
     }
 
     func testPlainNumber() {

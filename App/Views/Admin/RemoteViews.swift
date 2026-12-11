@@ -140,7 +140,7 @@ struct TerminalScreen: View {
                     }
                     .padding(.horizontal, 20)
                     .padding(.vertical, 12)
-                    .floatingGlass(in: Capsule())
+                    .floatingGlass(in: Capsule(), interactive: false)
                     .glassMorphID("terminal-status", in: glass)
                     .transition(.opacity)
                 case .closed(let message):
@@ -153,13 +153,14 @@ struct TerminalScreen: View {
                             .foregroundStyle(.white.opacity(0.85))
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
+                        // 卡片本身是玻璃，里面的按钮用实色，不叠玻璃
                         Button("重新连接") { Task { await start() } }
-                            .glassButton(prominent: true)
+                            .solidCapsuleButton()
                     }
                     .padding(.vertical, 24)
                     .padding(.horizontal, 28)
                     .frame(maxWidth: 320)
-                    .floatingGlass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                    .floatingGlass(in: RoundedRectangle(cornerRadius: 26, style: .continuous), interactive: false)
                     .glassMorphID("terminal-status", in: glass)
                     .transition(.opacity)
                 case .ready:

@@ -155,6 +155,11 @@ final class PanelModel {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let message = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty || !message.isEmpty else { return false }
+        // 面板没选通知方式时也回“成功”，其实什么都没发。先在这里拦下
+        if let notification, notification.method.isEmpty || notification.method == "none" || !notification.enabled {
+            toast = "还没开启通知，或者没选通知方式"
+            return false
+        }
         isSendingTest = true
         defer { isSendingTest = false }
         do {

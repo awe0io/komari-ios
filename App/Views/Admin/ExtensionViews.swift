@@ -74,8 +74,12 @@ struct ManagedConfigSections: View {
     @ViewBuilder
     private func footer(_ config: ManagedConfig) -> some View {
         let missing = config.missingRequired
+        let invalid = config.invalidNumbers
         if !missing.isEmpty {
             Text("还要填：\(missing.map(\.name).joined(separator: "、"))。填好后自动保存。")
+                .foregroundStyle(Palette.danger)
+        } else if !invalid.isEmpty {
+            Text("\(invalid.map(\.name).joined(separator: "、"))要填数字。改好后自动保存。")
                 .foregroundStyle(Palette.danger)
         } else if model.isSaving {
             Text("正在保存…")
@@ -256,7 +260,8 @@ private struct ManagedSelectionView: View {
         .navigationBarTitleDisplayMode(.inline)
         .sensoryFeedback(.selection, trigger: selected)
         .task {
-            if item.kind == .nodes { await model.admin.loadIfNeeded() }
+            // 服务器和延迟监测任务都在这里一起取
+            await model.admin.loadIfNeeded()
         }
     }
 
@@ -356,11 +361,7 @@ struct PluginDetailView: View {
         .systemToast(system)
         .task {
             if !system.hasLoadedPlugins { await system.loadPlugins() }
-            if plugin?.hasSettings == true {
-                let model = settings ?? ManagedConfigModel(source: .plugin(short), admin: admin)
-                settings = model
-                await model.load()
-            }
+            await loadSettings()
             if admin.isDemo { LaunchOptions.signalReady() }
         }
         .onDisappear { settings?.flush() }
@@ -426,10 +427,18 @@ struct PluginDetailView: View {
         .scrollDismissesKeyboard(.interactively)
         .refreshable {
             await system.loadPlugins()
-            await settings?.load()
+            await loadSettings()
         }
         .modifier(OptionalConfigToast(model: settings))
         .motion(Motion.standard, value: plugin.enabled)
+    }
+
+    /// 插件有设置项才建表单；第一次没取到插件清单、下拉刷新后才有的也补上。
+    private func loadSettings() async {
+        guard plugin?.hasSettings == true else { return }
+        let model = settings ?? ManagedConfigModel(source: .plugin(short), admin: admin)
+        settings = model
+        await model.load()
     }
 
     private func pages(_ plugin: PanelPlugin) -> [PanelWebLink] {
