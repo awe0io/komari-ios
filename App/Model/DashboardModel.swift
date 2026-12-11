@@ -109,6 +109,8 @@ final class DashboardModel {
                 } else if instance.auth == .app {
                     await checkPairing(for: instance)
                 }
+                // 等登录期间换了面板：钥匙串里的会话可能已经是新面板的，别带着它去请求旧地址
+                guard generation == self.generation else { return }
                 let client = KomariClient(baseURL: instance.url, credential: instance.credential)
                 async let nodesTask = client.nodes()
                 async let statusTask = client.latestStatus()
@@ -155,7 +157,9 @@ final class DashboardModel {
             authIssue = .unauthorized("还没有扫码绑定")
             return
         }
+        let generation = self.generation
         guard let me = try? await KomariClient(baseURL: instance.url, credential: .session(token)).me() else { return }
+        guard generation == self.generation else { return }
         authIssue = me.isLoggedIn ? nil : .unauthorized("绑定已失效")
     }
 
@@ -164,7 +168,10 @@ final class DashboardModel {
         let generation = self.generation
         if let token = instance.secret(.session) {
             let client = KomariClient(baseURL: instance.url, credential: .session(token))
-            if let me = try? await client.me(), me.isLoggedIn {
+            let me = try? await client.me()
+            // 等旧面板回话期间换了面板：密码可能已经是新面板的，别拿它去登录旧地址
+            guard generation == self.generation else { return }
+            if let me, me.isLoggedIn {
                 authIssue = nil
                 return
             }
@@ -184,6 +191,8 @@ final class DashboardModel {
             instance.setSecret(token, .session)
             authIssue = nil
         } catch let error as KomariError where error.isAuthProblem {
+            // 旧面板的登录失败不算到新面板头上
+            guard generation == self.generation else { return }
             authIssue = error
         } catch {
             // 网络问题，下一轮再试
