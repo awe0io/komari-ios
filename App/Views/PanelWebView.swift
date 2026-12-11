@@ -91,8 +91,8 @@ enum PanelWebSession {
             credential = await dashboard.authorizedClient().credential
         }
         guard case .session(let token) = credential, let host = instance.url.host else {
-            // 没有会话（比如改成了 API Key）：之前放进去的会话 Cookie 也不能留着
-            await clearSession(in: store, panel: instance.url)
+            // 没有 App 的会话（比如 API Key 面板）：网页里自己登录的留着。
+            // 换地址、换登录方式、换密钥时整份网页数据已经由 forget 丢掉了
             return (store, false)
         }
         // 和面板登录时发的 Cookie 一样：整站有效、脚本读不到、不跟着别的网站的请求走
