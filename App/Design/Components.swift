@@ -226,11 +226,12 @@ struct MenuCapsule<Value: Hashable, LabelContent: View>: View {
 
 extension View {
     /// 悬浮控件用系统液态玻璃；iOS 26 以前退回 ultraThinMaterial。
+    /// `interactive` 是按下时的高光和回弹，只给能点的；纯展示的卡片（状态、说明）传 false。
     @ViewBuilder
-    func floatingGlass<S: Shape>(in shape: S) -> some View {
+    func floatingGlass<S: Shape>(in shape: S, interactive: Bool = true) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            self.glassEffect(.regular.interactive(), in: shape)
+            self.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
         } else {
             self.background(.ultraThinMaterial, in: shape)
         }
@@ -272,6 +273,11 @@ extension View {
         #else
         legacyCapsuleButton(prominent: prominent)
         #endif
+    }
+
+    /// 放在玻璃卡片里面的按钮：玻璃上不再叠玻璃，用实色胶囊。
+    func solidCapsuleButton(prominent: Bool = true) -> some View {
+        legacyCapsuleButton(prominent: prominent)
     }
 
     @ViewBuilder

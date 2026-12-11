@@ -87,6 +87,10 @@ final class AppModel {
         dashboards[instance.id]?.apply(instance)
         // 换了地址或登录方式，管理数据下次打开时重新拉
         if original.url != instance.url || original.auth != instance.auth { admins[instance.id] = nil }
+        // 网页后台里存的 Cookie 属于旧地址、旧账号，丢掉
+        if original.url != instance.url || original.auth != instance.auth || original.username != instance.username {
+            PanelWebSession.forget(instance.id)
+        }
         save()
     }
 
@@ -94,6 +98,7 @@ final class AppModel {
     func credentialsChanged(for instance: Instance) {
         dashboard(for: instance).credentialsChanged()
         admins[instance.id] = nil
+        PanelWebSession.forget(instance.id)
     }
 
     /// 扫码绑定：向面板领取这台手机专属的会话，保存面板并切换过去。
@@ -146,6 +151,7 @@ final class AppModel {
         let removed = instances.remove(at: index)
         dashboards[id] = nil
         admins[id] = nil
+        PanelWebSession.forget(id)
         if selectedID == id { selectedID = instances.first?.id }
         pendingDeletion = removed
         save()

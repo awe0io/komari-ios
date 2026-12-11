@@ -7,7 +7,8 @@ import KomariKit
 //
 // - 登录态：账号密码、扫码绑定的面板直接带上 App 的会话 Cookie，打开就是登录好的；
 //   Cookie 只放在内存里（不落盘），退出 App 就没了。API Key 添加的面板网页认不了 Key，要在网页里再登录一次。
-// - 只有面板自己的页面留在 App 里，指向别的网站的链接交给系统浏览器。
+// - 只有面板自己的页面留在 App 里，点了指向别的网站的链接交给系统浏览器。
+// - 网页里点“退出登录”只清掉网页这边的 Cookie，不让面板删掉 App 自己在用的会话。
 // - 网页能通过 `window.KomariApp` 调用一些原生能力：触感、拷贝、分享、关闭页面。只对面板自己的页面开放。
 // - 网页铺满整屏，从系统的液态玻璃导航栏和底部工具栏下面透出来。
 
@@ -28,6 +29,8 @@ final class PanelWebState {
     var canGoForward = false
     var url: URL?
     var error: String?
+    /// 顶部悬浮的说明（没登录、下载失败、已退出网页登录这些）
+    var hint: WebHint?
     /// 网页请求分享的东西（文字、链接或下载好的文件）
     var sharing: SharedItems?
     /// 网页调用了 `KomariApp.close()`
@@ -42,6 +45,11 @@ final class PanelWebState {
             webView?.reload()
         }
     }
+}
+
+struct WebHint: Equatable {
+    var symbol: String
+    var message: String
 }
 
 /// 能放进 `.sheet(item:)` 的分享内容。
@@ -65,7 +73,13 @@ private struct ActivitySheet: UIViewControllerRepresentable {
 /// 每个面板一份只在内存里的网页数据（Cookie、缓存），App 退出就清掉。
 @MainActor
 enum PanelWebSession {
+    static let cookieName = "session_token"
     private static var stores: [UUID: WKWebsiteDataStore] = [:]
+
+    /// 面板地址、登录方式、密钥变了或者删了面板：丢掉旧的网页数据，下次打开重新带登录态。
+    static func forget(_ id: UUID) {
+        stores[id] = nil
+    }
 
     /// 准备好带登录态的网页数据。返回值表示网页那边是不是已经登录好了。
     static func prepare(_ dashboard: DashboardModel) async -> (WKWebsiteDataStore, signedIn: Bool) {
@@ -77,13 +91,18 @@ enum PanelWebSession {
             credential = await dashboard.authorizedClient().credential
         }
         guard case .session(let token) = credential, let host = instance.url.host else {
+            // 没有 App 的会话（比如 API Key 面板）：网页里自己登录的留着。
+            // 换地址、换登录方式、换密钥时整份网页数据已经由 forget 丢掉了
             return (store, false)
         }
+        // 和面板登录时发的 Cookie 一样：整站有效、脚本读不到、不跟着别的网站的请求走
         var properties: [HTTPCookiePropertyKey: Any] = [
             .domain: host,
             .path: "/",
-            .name: "session_token",
+            .name: cookieName,
             .value: token,
+            HTTPCookiePropertyKey("HttpOnly"): "TRUE",
+            .sameSitePolicy: HTTPCookieStringPolicy.sameSiteLax.rawValue,
         ]
         if instance.url.scheme?.lowercased() == "https" {
             properties[.secure] = "TRUE"
@@ -92,6 +111,18 @@ enum PanelWebSession {
             await store.httpCookieStore.setCookie(cookie)
         }
         return (store, true)
+    }
+
+    /// 删掉网页里这个面板的会话 Cookie（App 自己的会话不动）。
+    static func clearSession(in store: WKWebsiteDataStore, panel: URL) async {
+        guard let host = panel.host?.lowercased() else { return }
+        let cookies = await store.httpCookieStore.allCookies()
+        for cookie in cookies where cookie.name == cookieName {
+            let domain = cookie.domain.lowercased()
+            if domain == host || domain == "." + host || domain == "[\(host)]" {
+                await store.httpCookieStore.deleteCookie(cookie)
+            }
+        }
     }
 }
 
@@ -104,7 +135,6 @@ struct PanelWebView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var state = PanelWebState()
     @State private var store: WKWebsiteDataStore?
-    @State private var hint: String?
 
     var body: some View {
         ZStack {
@@ -134,12 +164,12 @@ struct PanelWebView: View {
             }
         }
         .overlay(alignment: .top) {
-            if let hint {
-                GlassHint(symbol: "person.badge.key", message: hint) { self.hint = nil }
+            if let hint = state.hint {
+                GlassHint(symbol: hint.symbol, message: hint.message) { state.hint = nil }
             }
         }
         .motion(Motion.standard, value: state.isLoading)
-        .motion(Motion.spring, value: hint)
+        .motion(Motion.spring, value: state.hint)
         .navigationTitle(state.title.isEmpty ? link.title : state.title)
         .navigationBarTitleDisplayMode(.inline)
         .modifier(WebToolbar(state: state))
@@ -156,9 +186,9 @@ struct PanelWebView: View {
             let (prepared, signedIn) = await PanelWebSession.prepare(dashboard)
             store = prepared
             if !signedIn {
-                hint = dashboard.instance.auth == .apiKey
+                state.hint = WebHint(symbol: "person.badge.key", message: dashboard.instance.auth == .apiKey
                     ? "这个面板是用 API Key 添加的，网页后台要再登录一次。"
-                    : "还没登录面板，网页里要先登录。"
+                    : "还没登录面板，网页里要先登录。")
             }
         }
     }
@@ -254,7 +284,7 @@ struct GlassHint: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .floatingGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .floatingGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous), interactive: false)
         .padding(.horizontal, 16)
         .padding(.top, 4)
         .contentShape(Rectangle())
@@ -280,7 +310,7 @@ private struct PanelWebContainer: UIViewRepresentable {
     let state: PanelWebState
 
     func makeCoordinator() -> PanelWebCoordinator {
-        PanelWebCoordinator(panel: panel, state: state)
+        PanelWebCoordinator(panel: panel, store: store, state: state)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -289,7 +319,8 @@ private struct PanelWebContainer: UIViewRepresentable {
         configuration.allowsInlineMediaPlayback = true
         configuration.applicationNameForUserAgent = "Mobile/15E148 Safari/604.1 KomariApp/\(Bundle.main.shortVersion)"
         let controller = WKUserContentController()
-        controller.addUserScript(WKUserScript(source: KomariAppBridge.script, injectionTime: .atDocumentStart,
+        // 面板页面里嵌的面板自己的 iframe 也要用；脚本里再按来源过滤，别的网站拿不到
+        controller.addUserScript(WKUserScript(source: KomariAppBridge.script(panel: panel), injectionTime: .atDocumentStart,
                                               forMainFrameOnly: false))
         controller.add(WeakScriptHandler(context.coordinator), name: KomariAppBridge.name)
         configuration.userContentController = controller
@@ -338,10 +369,18 @@ private final class WeakScriptHandler: NSObject, WKScriptMessageHandler {
 enum KomariAppBridge {
     static let name = "komariApp"
 
-    static var script: String {
+    static func script(panel: URL) -> String {
         """
         (function () {
           if (window.KomariApp) return;
+          if (location.origin !== "\(PanelWeb.origin(panel))") return;
+          var logout = new URL("\(PanelWeb.url(panel, path: "/api/logout").absoluteString)");
+          function isLogout(input) {
+            try {
+              var target = new URL(input && input.url ? input.url : String(input), location.href);
+              return target.origin === logout.origin && target.pathname.replace(/\\/+$/, "") === logout.pathname;
+            } catch (e) { return false; }
+          }
           var handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.\(name);
           if (!handler) return;
           function post(action, payload) {
@@ -357,6 +396,21 @@ enum KomariAppBridge {
             share: function (text) { post("share", { text: String(text == null ? "" : text) }); },
             close: function () { post("close"); }
           });
+          // 网页里点“退出登录”时只退网页这边：面板的退出接口会删掉 App 正在用的会话
+          var quiet = "data:application/json,%7B%22status%22%3A%22success%22%7D";
+          if (window.fetch) {
+            var fetchOriginal = window.fetch;
+            window.fetch = function (input, init) {
+              if (isLogout(input)) { post("logout"); return fetchOriginal.call(this, quiet); }
+              return fetchOriginal.apply(this, arguments);
+            };
+          }
+          var openOriginal = XMLHttpRequest.prototype.open;
+          XMLHttpRequest.prototype.open = function (method, url) {
+            var args = Array.prototype.slice.call(arguments);
+            if (isLogout(url)) { post("logout"); args[0] = "GET"; args[1] = quiet; }
+            return openOriginal.apply(this, args);
+          };
           document.documentElement.setAttribute("data-komari-app", "ios");
           window.dispatchEvent(new Event("komariappready"));
         })();
@@ -367,12 +421,14 @@ enum KomariAppBridge {
 @MainActor
 final class PanelWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKDownloadDelegate {
     private let panel: URL
+    private let store: WKWebsiteDataStore
     private let state: PanelWebState
     private var observations: [NSKeyValueObservation] = []
     private var downloads: [ObjectIdentifier: URL] = [:]
 
-    init(panel: URL, state: PanelWebState) {
+    init(panel: URL, store: WKWebsiteDataStore, state: PanelWebState) {
         self.panel = panel
+        self.store = store
         self.state = state
     }
 
@@ -419,8 +475,26 @@ final class PanelWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, W
         return PanelWeb.isSameSite(url, as: panel)
     }
 
+    /// 网页里的某个框是不是面板自己的（协议、主机、端口都一样）。
+    private func isPanel(_ frame: WKFrameInfo) -> Bool {
+        let origin = frame.securityOrigin
+        return PanelWeb.isSameOrigin(scheme: origin.protocol, host: origin.host, port: origin.port, as: panel)
+    }
+
+    /// 交给系统打开：网页链接用浏览器，mailto:、tel: 用邮件、电话。别的协议（包括 komari: 这类）一律不开。
     private func openOutside(_ url: URL) {
+        guard ["http", "https", "mailto", "tel"].contains(url.scheme?.lowercased() ?? "") else { return }
         UIApplication.shared.open(url)
+    }
+
+    /// 网页里退出登录：只删网页这边的 Cookie，再回到面板首页（和面板退出后跳转的一样）。
+    private func signOutOfWeb() {
+        Task {
+            await PanelWebSession.clearSession(in: store, panel: panel)
+            state.hint = WebHint(symbol: "rectangle.portrait.and.arrow.right",
+                                 message: "已退出网页登录。App 里的登录不受影响。")
+            state.webView?.load(URLRequest(url: PanelWeb.url(panel, path: "/")))
+        }
     }
 
     // MARK: 导航
@@ -428,18 +502,36 @@ final class PanelWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, W
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard let url = action.request.url else { return .cancel }
         let scheme = url.scheme?.lowercased() ?? ""
-        if ["about", "blob", "data"].contains(scheme) { return .allow }
-        guard scheme == "http" || scheme == "https" else {
-            // mailto:、tel: 这些交给系统
-            openOutside(url)
+        let isMain = action.targetFrame?.isMainFrame ?? true
+        switch scheme {
+        case "about":
+            return .allow
+        case "blob", "data":
+            if action.shouldPerformDownload { return .download }
+            // data: 网页不让占满整页（常被拿来伪装成登录页），嵌在框里的照常
+            return scheme == "data" && isMain ? .cancel : .allow
+        case "http", "https":
+            break
+        default:
+            // mailto:、tel: 只在用户点了链接时交给系统；框里的、脚本自己跳的都不理
+            if isMain, action.navigationType == .linkActivated { openOutside(url) }
             return .cancel
         }
-        // 网页里嵌的别的网站（比如统计脚本的 iframe）照常加载；只有主页面要跳到别的网站时才交给浏览器
-        if action.targetFrame?.isMainFrame != false, !isPanel(url) {
-            openOutside(url)
+        if isPanel(url) {
+            if PanelWeb.isLogout(url, panel: panel) {
+                if isMain { signOutOfWeb() }
+                return .cancel
+            }
+            return action.shouldPerformDownload ? .download : .allow
+        }
+        if isMain {
+            // 主页面要跳到别的网站：用户点的链接交给浏览器，脚本自己跳的、重定向的不跟
+            if action.navigationType == .linkActivated { openOutside(url) }
             return .cancel
         }
-        if action.shouldPerformDownload { return .download }
+        // 同一台主机上别的端口、协议的服务会收到面板的 Cookie（Cookie 不分端口），不嵌
+        if PanelWeb.isSameHost(url, as: panel) { return .cancel }
+        // 网页里嵌的别的网站（比如统计脚本的 iframe）照常加载
         return .allow
     }
 
@@ -486,36 +578,43 @@ final class PanelWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, W
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        // target=_blank 和 window.open：面板自己的页面就在当前页打开，别的交给浏览器
-        if let url = action.request.url {
-            if isPanel(url) {
-                webView.load(action.request)
+        // target=_blank 和 window.open：面板自己的页面就在当前页打开，别的网站交给浏览器。
+        // 只认面板自己页面发起的；退出登录、别的协议和上面导航的规矩一样
+        guard isPanel(action.sourceFrame), let url = action.request.url else { return nil }
+        if isPanel(url) {
+            if PanelWeb.isLogout(url, panel: panel) {
+                signOutOfWeb()
             } else {
-                openOutside(url)
+                webView.load(action.request)
             }
+        } else {
+            openOutside(url)
         }
         return nil
     }
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo) async {
+        guard isPanel(frame) else { return }
         await present(message: message, actions: [("好", .cancel, ())])
     }
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo) async -> Bool {
-        await present(message: message, actions: [("取消", .cancel, false), ("好", .default, true)])
+        // 嵌进来的别的网站不能借 App 弹框
+        guard isPanel(frame) else { return false }
+        return await present(message: message, actions: [("取消", .cancel, false), ("好", .default, true)])
     }
 
     func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
                  initiatedByFrame frame: WKFrameInfo) async -> String? {
-        guard let presenter = topController() else { return nil }
+        guard isPanel(frame), let presenter = topController() else { return nil }
         return await withCheckedContinuation { continuation in
             let alert = UIAlertController(title: nil, message: prompt, preferredStyle: .alert)
             alert.addTextField { $0.text = defaultText }
             alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in continuation.resume(returning: nil) })
-            alert.addAction(UIAlertAction(title: "好", style: .default) { _ in
-                continuation.resume(returning: alert.textFields?.first?.text ?? "")
+            alert.addAction(UIAlertAction(title: "好", style: .default) { [weak alert] _ in
+                continuation.resume(returning: alert?.textFields?.first?.text ?? "")
             })
             presenter.present(alert, animated: true)
         }
@@ -532,9 +631,16 @@ final class PanelWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, W
         }
     }
 
+    /// 能弹框的最上层页面。正在弹出、收起的时候弹不出来（弹了也不会回调，网页会一直卡着），按“取消”处理。
     private func topController() -> UIViewController? {
-        var controller = state.webView?.window?.rootViewController
-        while let presented = controller?.presentedViewController { controller = presented }
+        guard let web = state.webView, web.window != nil else { return nil }
+        var controller = web.window?.rootViewController
+        while let presented = controller?.presentedViewController {
+            if presented.isBeingDismissed { return nil }
+            controller = presented
+        }
+        guard let controller, !controller.isBeingPresented, !controller.isBeingDismissed,
+              controller.viewIfLoaded?.window != nil else { return nil }
         return controller
     }
 
@@ -550,11 +656,21 @@ final class PanelWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, W
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
                   suggestedFilename: String) async -> URL? {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("web-downloads", isDirectory: true)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let name = suggestedFilename.isEmpty ? "download" : suggestedFilename
-        let url = folder.appendingPathComponent(name)
-        try? FileManager.default.removeItem(at: url)
+        // 每次下载单独一个文件夹，不会盖掉别的；文件名只取最后一段，带“../”的也跑不出这个文件夹
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("web-downloads", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        } catch {
+            return nil
+        }
+        var name = (suggestedFilename as NSString).lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty || name == "." || name == ".." { name = "download" }
+        let url = folder.appendingPathComponent(name, isDirectory: false)
+        guard url.standardizedFileURL.deletingLastPathComponent().path == folder.standardizedFileURL.path else {
+            return nil
+        }
         downloads[ObjectIdentifier(download)] = url
         return url
     }
@@ -567,20 +683,15 @@ final class PanelWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, W
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
         downloads.removeValue(forKey: ObjectIdentifier(download))
-        state.error = "下载失败：\(error.localizedDescription)"
+        // 页面本身还好好的，不盖成出错页，顶上提示一下
+        state.hint = WebHint(symbol: "arrow.down.circle", message: "下载失败：\(error.localizedDescription)")
     }
 
     // MARK: window.KomariApp
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         // 只听面板自己页面的：协议、主机、端口都要一样（同主机别的端口上的服务是另一个站）
-        let origin = message.frameInfo.securityOrigin
-        var source = URLComponents()
-        source.scheme = origin.protocol.lowercased()
-        source.host = origin.host.lowercased()
-        // WKSecurityOrigin 用 0 表示默认端口
-        source.port = origin.port == 0 ? nil : origin.port
-        guard let sourceURL = source.url, PanelWeb.isSameSite(sourceURL, as: panel),
+        guard isPanel(message.frameInfo),
               let body = message.body as? [String: Any],
               let action = body["action"] as? String else { return }
         switch action {
@@ -602,6 +713,8 @@ final class PanelWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, W
             state.sharing = SharedItems(items: [item])
         case "close":
             state.closeRequested = true
+        case "logout":
+            signOutOfWeb()
         default:
             break
         }

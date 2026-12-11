@@ -50,14 +50,20 @@ public extension JSONValue {
         }
     }
 
+    /// 能当数字用的值。NaN、无穷大不算（JSON 里写不出来）；文字允许用逗号当小数点。
     var number: Double? {
+        let value: Double?
         switch self {
-        case .int(let value): Double(value)
-        case .double(let value): value
-        case .string(let value): Double(value.trimmingCharacters(in: .whitespaces))
-        case .bool(let value): value ? 1 : 0
-        default: nil
+        case .int(let int): value = Double(int)
+        case .double(let double): value = double
+        case .string(let text):
+            let trimmed = text.trimmingCharacters(in: .whitespaces)
+            value = Double(trimmed) ?? Double(trimmed.replacingOccurrences(of: ",", with: "."))
+        case .bool(let flag): value = flag ? 1 : 0
+        default: value = nil
         }
+        guard let value, value.isFinite else { return nil }
+        return value
     }
 
     /// 选服务器、选延迟任务的值：面板读出来是数组，存的时候是 JSON 文本，两种都认。
@@ -197,10 +203,25 @@ public struct ManagedConfig: Decodable, Hashable, Sendable {
             guard item.required, !item.key.isEmpty, item.kind != .title else { return false }
             switch item.kind {
             case .nodes, .pingTasks: return value(item).stringList.isEmpty
-            case .toggle, .number: return false
+            case .toggle: return false
+            case .number: return value(item).text.trimmingCharacters(in: .whitespaces).isEmpty
             default: return value(item).text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }
         }
+    }
+
+    /// 数字项里填了但不是数字的（比如只输了“-”）。这时先不保存，免得把文字存成数字项的值。
+    public var invalidNumbers: [ManagedConfigItem] {
+        items.filter { item in
+            guard item.kind == .number, !item.key.isEmpty else { return false }
+            let current = value(item)
+            return !current.text.trimmingCharacters(in: .whitespaces).isEmpty && current.number == nil
+        }
+    }
+
+    /// 能提交：必填的都填了，数字项都是数字。
+    public var isComplete: Bool {
+        missingRequired.isEmpty && invalidNumbers.isEmpty
     }
 
     /// 存回面板的整份数据：面板整份覆盖，所以没改的项也要带上；
@@ -217,11 +238,9 @@ public struct ManagedConfig: Decodable, Hashable, Sendable {
                 let ids = current.stringList.compactMap { Int64($0) }.map { JSONValue.int($0) }
                 out[item.key] = .string(JSONValue.array(ids).text)
             case .number:
-                if let number = current.number {
-                    out[item.key] = number.rounded() == number && abs(number) < 1e15 ? .int(Int64(number)) : .double(number)
-                } else {
-                    out[item.key] = current
-                }
+                // 清空了的可选数字项用声明里的默认值（没有就是 0，和面板一样），不把空文字存进去
+                let number = current.number ?? item.fallback.number ?? 0
+                out[item.key] = number.rounded() == number && abs(number) < 1e15 ? .int(Int64(number)) : .double(number)
             case .toggle:
                 out[item.key] = .bool(current.bool)
             default:
@@ -275,9 +294,14 @@ public struct PluginPage: Decodable, Identifiable, Hashable, Sendable {
         if type == "redirect" {
             guard let path = url?.trimmingCharacters(in: .whitespaces), path.hasPrefix("/"), !path.hasPrefix("//"),
                   !path.contains("\\") else { return nil }
+            // 和面板一样不认“..”：面板装在子路径下时不能借它跳出去
+            let route = path.split(whereSeparator: { $0 == "?" || $0 == "#" }).first.map(String.init) ?? path
+            guard !route.split(separator: "/").contains("..") else { return nil }
             return PanelWeb.url(panel, path: path)
         }
-        guard let file = file?.trimmingCharacters(in: .whitespaces), !file.isEmpty,
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_."))
+        guard !short.isEmpty, short != ".", short != "..", short.unicodeScalars.allSatisfy(allowed.contains),
+              let file = file?.trimmingCharacters(in: .whitespaces), !file.isEmpty, !file.contains("\\"),
               !file.split(separator: "/").contains("..") else { return nil }
         let trimmed = file.hasPrefix("/") ? String(file.dropFirst()) : file
         return PanelWeb.url(panel, path: "/api/admin/plugin/\(short)/\(trimmed)")
@@ -300,8 +324,10 @@ public enum PanelWeb {
         let suffix = path.hasPrefix("/") ? path : "/" + path
         // “#”后面是片段（前端路由常用），分开转义，不能把“#”本身转成 %23
         let parts = suffix.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
+        // 已经转义过的“%xx”原样保留，只转义空格、中文这些还没转义的字符
+        let allowed = CharacterSet.urlFragmentAllowed.union(CharacterSet(charactersIn: "%"))
         func encode(_ text: Substring) -> String {
-            String(text).addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? String(text)
+            String(text).addingPercentEncoding(withAllowedCharacters: allowed) ?? String(text)
         }
         var encoded = encode(parts[0])
         if parts.count > 1 { encoded += "#" + encode(parts[1]) }
@@ -310,10 +336,47 @@ public enum PanelWeb {
 
     /// 是不是这个面板自己的页面（同协议、同主机、同端口）。
     public static func isSameSite(_ url: URL, as panel: URL) -> Bool {
-        guard let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased() else { return false }
-        return scheme == panel.scheme?.lowercased()
-            && host == panel.host?.lowercased()
-            && (url.port ?? defaultPort(scheme)) == (panel.port ?? defaultPort(panel.scheme?.lowercased() ?? ""))
+        guard let scheme = url.scheme, let host = url.host else { return false }
+        return isSameOrigin(scheme: scheme, host: host, port: url.port, as: panel)
+    }
+
+    /// 按协议、主机、端口判断是不是面板自己（网页里的 `WKSecurityOrigin` 用这个）。
+    /// IPv6 地址带不带方括号都认；端口 nil 或 0 表示协议默认端口。
+    public static func isSameOrigin(scheme: String, host: String, port: Int?, as panel: URL) -> Bool {
+        guard let panelScheme = panel.scheme?.lowercased(), let panelHost = panel.host else { return false }
+        let scheme = scheme.lowercased()
+        let explicit = port.flatMap { $0 == 0 ? nil : $0 }
+        return scheme == panelScheme
+            && bare(host) == bare(panelHost)
+            && (explicit ?? defaultPort(scheme)) == (panel.port ?? defaultPort(panelScheme))
+    }
+
+    /// 网页里 `location.origin` 的写法：协议://主机[:端口]，默认端口省略，IPv6 加方括号。
+    public static func origin(_ panel: URL) -> String {
+        let scheme = panel.scheme?.lowercased() ?? "https"
+        var host = bare(panel.host ?? "")
+        if host.contains(":") { host = "[\(host)]" }
+        if let port = panel.port, port != defaultPort(scheme) { return "\(scheme)://\(host):\(port)" }
+        return "\(scheme)://\(host)"
+    }
+
+    /// 是不是面板的退出登录地址（`GET /api/logout`）。网页后台里点退出会把 App 自己的会话也删掉，要拦下来。
+    public static func isLogout(_ url: URL, panel: URL) -> Bool {
+        guard isSameSite(url, as: panel) else { return false }
+        let target = PanelWeb.url(panel, path: "/api/logout").path
+        return url.path == target || url.path == target + "/"
+    }
+
+    /// 同一台主机（不管端口）。同主机别的端口上的服务能收到面板的 Cookie，要单独拦。
+    public static func isSameHost(_ url: URL, as panel: URL) -> Bool {
+        guard let host = url.host, let panelHost = panel.host else { return false }
+        return bare(host) == bare(panelHost)
+    }
+
+    private static func bare(_ host: String) -> String {
+        var text = host.lowercased()
+        if text.hasPrefix("["), text.hasSuffix("]") { text = String(text.dropFirst().dropLast()) }
+        return text
     }
 
     private static func defaultPort(_ scheme: String) -> Int {

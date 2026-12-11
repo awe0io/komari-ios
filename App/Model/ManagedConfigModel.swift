@@ -30,6 +30,12 @@ final class ManagedConfigModel {
     @ObservationIgnored private var confirmed: ManagedConfig?
     @ObservationIgnored private var debounce: Task<Void, Never>?
     @ObservationIgnored private var queue: Task<Void, Never>?
+    /// 还没交完的提交数。有提交在路上时，读到的面板值可能是旧的，不拿来盖
+    @ObservationIgnored private var inFlight = 0
+    /// 每改一次加一，读取期间改过就不拿读到的值盖掉
+    @ObservationIgnored private var edits = 0
+    /// 每次提交的编号，只有最后一次提交失败才退回
+    @ObservationIgnored private var generation = 0
 
     init(source: Source, admin: AdminModel) {
         self.source = source
@@ -52,22 +58,29 @@ final class ManagedConfigModel {
             confirmed = config
             return
         }
+        let editsBefore = edits
         do {
-            let api = await admin.dashboard.authorizedClient()
-            let loaded: ManagedConfig
-            switch source {
-            case .plugin(let short): loaded = try await api.pluginConfiguration(short)
-            case .channel(let id): loaded = try await api.channelConfiguration(id)
-            }
-            // 正在改的时候不拿面板上的旧值盖掉
-            if !hasUnsavedChanges { config = loaded }
-            saved = loaded
-            confirmed = loaded
+            let loaded = try await fetch(from: admin.dashboard.authorizedClient())
             loadError = nil
+            // 有提交在路上，读到的可能是提交前的值，交给提交自己收尾
+            guard inFlight == 0 else { return }
+            confirmed = loaded
+            // 正在改、或者读的时候改过，就不拿面板上的值盖掉
+            if edits == editsBefore, !hasUnsavedChanges {
+                config = loaded
+                saved = loaded
+            }
         } catch is CancellationError {
             return
         } catch {
             loadError = (error as? KomariError) ?? .transport(error.localizedDescription)
+        }
+    }
+
+    private func fetch(from api: KomariClient) async throws -> ManagedConfig {
+        switch source {
+        case .plugin(let short): return try await api.pluginConfiguration(short)
+        case .channel(let id): return try await api.channelConfiguration(id)
         }
     }
 
@@ -81,6 +94,7 @@ final class ManagedConfigModel {
         guard var config, !item.key.isEmpty, config.value(item) != value else { return }
         config.values[item.key] = value
         self.config = config
+        edits += 1
         debounce?.cancel()
         debounce = Task { [weak self] in
             try? await Task.sleep(for: .seconds(0.8))
@@ -96,7 +110,7 @@ final class ManagedConfigModel {
     }
 
     private func commit() {
-        guard let config, config.missingRequired.isEmpty, hasUnsavedChanges else { return }
+        guard let config, config.isComplete, hasUnsavedChanges else { return }
         saved = config
         guard !isDemo else {
             confirmed = config
@@ -106,28 +120,51 @@ final class ManagedConfigModel {
         let payload = config.payload
         let source = source
         let earlier = queue
+        // 记下是哪个面板的：排队期间换了面板地址，就不把这份设置交给新地址
+        let panel = admin.dashboard.instance.url
+        generation += 1
+        let number = generation
+        inFlight += 1
+        isSaving = true
         // 强引用 self：离开页面后设置页的模型就没人持有了，排着的提交也得交完
         queue = Task {
             await earlier?.value
-            self.isSaving = true
-            defer { self.isSaving = false }
+            defer {
+                self.inFlight -= 1
+                self.isSaving = self.inFlight > 0
+            }
+            let api = await self.admin.dashboard.authorizedClient()
+            guard api.baseURL == panel else { return }
             do {
-                let api = await self.admin.dashboard.authorizedClient()
                 switch source {
                 case .plugin(let short): try await api.setPluginConfiguration(short, values: payload)
                 case .channel(let id): try await api.setChannelConfiguration(id, values: payload)
                 }
-                self.confirmed = config
-                self.savedAt = Date()
+                self.didSave(config)
             } catch {
-                // 只在这次提交的还是当前内容时才退回，后面又改了的就不动
-                if self.config?.payload == payload, let confirmed = self.confirmed {
-                    self.config = confirmed
+                // 插件是先存再重启的：重启失败也报错，但设置其实已经存上了。再读一次确认
+                if case .plugin = source,
+                   let stored = try? await self.fetch(from: api), stored.payload == payload {
+                    self.didSave(config)
+                    self.toast = "设置已保存，但插件没能重新启动：\(AdminModel.message(error))"
+                } else {
+                    // 只有最后一次提交失败才退回；后面又交了的，等后面那次的结果
+                    if number == self.generation {
+                        if self.config?.payload == payload, let confirmed = self.confirmed {
+                            self.config = confirmed
+                        }
+                        self.saved = self.confirmed
+                    }
+                    self.toast = "没能保存设置：\(AdminModel.message(error))"
                 }
-                // 后面排着的提交会自己处理；没有的话把基准退回面板上的值，离开页面时还会再交
-                if self.saved?.payload == payload { self.saved = self.confirmed }
-                self.toast = "没能保存设置：\(AdminModel.message(error))"
             }
+            // 插件存完会重新启动，刷新一下状态
+            if case .plugin = source { await self.admin.system.loadPlugins() }
         }
+    }
+
+    private func didSave(_ config: ManagedConfig) {
+        confirmed = config
+        savedAt = Date()
     }
 }
