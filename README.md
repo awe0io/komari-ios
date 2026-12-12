@@ -28,6 +28,8 @@
 
 每次推送到 `main`，GitHub Actions 会在 macOS 上测试、编译，并发布一个 **Release**，里面是未签名的 IPA。下载最新的那个，用 AltStore、SideStore、爱思助手等工具自签后安装。
 
+**自动更新**：在 SideStore 或 AltStore 里添加软件源 `https://github.com/awe0io/komari-ios/releases/latest/download/apps.json`，以后每次发版它都会提醒，点一下就更新。App 里“设置 → 检查更新”也会查新版，装了 SideStore / AltStore / TrollStore 的直接交给它安装。
+
 版本号写作“0.1.1（构建 31）”，都是自动的：每次发版最后一位加一，到 9 以后进位到中间一位，中间到 9 再进到第一位（0.1.9 → 0.2.0，0.9.9 → 1.0.0）；构建号是 Actions 的运行序号。
 
 每次运行的 **Artifacts** 里还有：

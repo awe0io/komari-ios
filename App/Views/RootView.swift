@@ -46,6 +46,8 @@ struct RootView: View {
             SettingsView()
                 .tabItem { Label("设置", systemImage: "gearshape") }
                 .tag(TabKey.settings)
+                // 有新版时设置标签上挂个角标，和系统设置一样
+                .badge(app.updates.available == nil ? 0 : 1)
         }
         .minimizesTabBarOnScroll()
         .task(id: PollingKey(instanceID: app.selected?.id, isActive: scenePhase == .active, interval: interval)) {
@@ -54,6 +56,10 @@ struct RootView: View {
         }
         .onChange(of: app.selected?.id) {
             path = []
+        }
+        .task(id: scenePhase == .active) {
+            guard scenePhase == .active else { return }
+            await app.updates.checkIfDue()
         }
         .sheet(isPresented: $addingInstance) {
             NavigationStack {

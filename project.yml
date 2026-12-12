@@ -67,6 +67,11 @@ targets:
         NSLocalNetworkUsageDescription: 用来连接你局域网里的 Komari 面板。
         NSCameraUsageDescription: 扫描面板后台的二维码来添加面板。
         # 面板后台“绑定 App”页面的二维码是 komari://pair?...，用系统相机扫也能直接打开 App
+        # 检查更新时看手机上装了哪个自签工具，好直接交给它安装
+        LSApplicationQueriesSchemes:
+          - sidestore
+          - altstore
+          - apple-magnifier
         CFBundleURLTypes:
           - CFBundleURLName: io.awe0.komari.pair
             CFBundleURLSchemes:
