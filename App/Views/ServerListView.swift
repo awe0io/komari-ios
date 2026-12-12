@@ -128,7 +128,7 @@ struct ServerListView: View {
                                     } label: {
                                         Label(pinned ? "取消置顶" : "置顶", systemImage: pinned ? "pin.slash" : "pin")
                                     }
-                                    .tint(Color(uiColor: .systemOrange))
+                                    .tint(Palette.accent)
                                 }
                                 .swipeActions(edge: .trailing) {
                                     Button {
@@ -427,7 +427,7 @@ struct OverviewCard: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Circle()
-                    .fill(tone)
+                    .fill(Palette.headline(headline?.tone))
                     .frame(width: 8, height: 8)
                 Text(headline?.text ?? model.title)
                     .font(.system(size: 17, weight: .semibold))
@@ -498,10 +498,10 @@ struct OverviewCard: View {
                             .foregroundStyle(Palette.tertiary)
                     }
                     .font(Typo.secondaryBody)
-                    .foregroundStyle(Palette.warning)
+                    .foregroundStyle(Palette.dangerText)
                     .padding(.horizontal, 12)
                     .frame(minHeight: 44)
-                    .background(Palette.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(Palette.danger.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     // 垫一层不透明的底，地球转到下面也看得清
                     .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
@@ -548,15 +548,6 @@ struct OverviewCard: View {
         return entries.first { styles[$0.id]?.pinned == true }?.id ?? entries.first(where: \.isOnline)?.id
     }
 
-    private var tone: Color {
-        switch headline?.tone {
-        case .good?: return Palette.success
-        case .warning?: return Palette.warning
-        case .bad?: return Palette.danger
-        case nil: return Palette.tertiary
-        }
-    }
-
     private func issueText(_ issue: KomariError) -> String {
         if model.instance.auth == .app { return "扫码绑定已失效，点这里重新扫码" }
         if issue == .twoFactorRequired { return "登录已过期，需要重新输入两步验证码" }
@@ -577,7 +568,7 @@ private struct RefreshState: View {
                     .lineLimit(1)
             }
             .font(Typo.caption)
-            .foregroundStyle(Palette.warning)
+            .foregroundStyle(model.nodes.isEmpty ? Palette.warningText : Palette.dangerText)
             .accessibilityElement(children: .combine)
         } else if model.lastUpdated == nil {
             ProgressView()
@@ -615,7 +606,7 @@ struct ServerRow: View {
                 } else {
                     Text("离线")
                         .font(Typo.caption)
-                        .foregroundStyle(Palette.danger)
+                        .foregroundStyle(Palette.dangerText)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

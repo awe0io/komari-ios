@@ -226,7 +226,7 @@ private struct ScannerGlassButton: View {
     var body: some View {
         let icon = Image(systemName: systemImage)
             .font(.system(size: 18, weight: .semibold))
-            .foregroundStyle(isOn ? Color.yellow : Color.white)
+            .foregroundStyle(isOn ? Palette.accent : Color.white)
             .frame(width: 38, height: 38)
             .contentShape(Circle())
         Group {
@@ -419,7 +419,7 @@ struct PairingView: View {
         case .failed:
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 52))
-                .foregroundStyle(Palette.warning)
+                .foregroundStyle(Palette.danger)
                 .transition(.opacity)
         }
     }

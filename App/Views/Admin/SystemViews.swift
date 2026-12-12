@@ -601,7 +601,7 @@ struct TrafficCycleView: View {
                             Text(KomariFormat.percent(fraction: fraction))
                                 .font(.subheadline.weight(.semibold))
                                 .monospacedDigit()
-                                .foregroundStyle(Palette.usage(fraction))
+                                .foregroundStyle(Palette.usage(fraction, forText: true))
                         }
                     }
                     if let fraction = traffic.usedFraction {

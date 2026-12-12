@@ -4,23 +4,6 @@ import KomariKit
 
 // 小组件的界面。放在共用目录里，App 的演示页也能画出来截图检查。
 
-private enum WidgetTone {
-    static func color(_ tone: Headline.Tone?) -> Color {
-        switch tone {
-        case .good?: return Color(red: 0.204, green: 0.78, blue: 0.349)
-        case .warning?: return Color(red: 1, green: 0.584, blue: 0)
-        case .bad?: return Color(red: 1, green: 0.231, blue: 0.188)
-        case nil: return .secondary
-        }
-    }
-
-    static func usage(_ fraction: Double) -> Color {
-        if fraction >= 0.9 { return color(.bad) }
-        if fraction >= 0.7 { return color(.warning) }
-        return Color(red: 0, green: 0.478, blue: 1)
-    }
-}
-
 /// 几分钟前更新的；超过 1 小时提醒一下数据旧了。
 private struct UpdatedLabel: View {
     var date: Date
@@ -61,7 +44,7 @@ struct SmallStatusView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Circle()
-                    .fill(WidgetTone.color(headline?.tone))
+                    .fill(Palette.headline(headline?.tone))
                     .frame(width: 8, height: 8)
                 Text(snapshot.panelName)
                     .font(.system(size: 12, weight: .medium))
@@ -117,7 +100,7 @@ struct LargeStatusView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Circle()
-                    .fill(WidgetTone.color(headline?.tone))
+                    .fill(Palette.headline(headline?.tone))
                     .frame(width: 8, height: 8)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(headline?.text ?? snapshot.panelName)
@@ -168,22 +151,22 @@ private struct ServerLine: View {
                 Spacer(minLength: 4)
                 if server.isOnline {
                     Text(percent(server.cpu))
-                        .foregroundStyle(WidgetTone.usage(server.cpu ?? 0))
+                        .foregroundStyle(server.cpu.map { Palette.usage($0, forText: true) } ?? Palette.secondary)
                         .frame(minWidth: 30, alignment: .trailing)
                     Text(percent(server.ram))
-                        .foregroundStyle(WidgetTone.usage(server.ram ?? 0))
+                        .foregroundStyle(server.ram.map { Palette.usage($0, forText: true) } ?? Palette.secondary)
                         .frame(minWidth: 30, alignment: .trailing)
                 } else {
                     Text("离线")
-                        .foregroundStyle(WidgetTone.color(.bad))
+                        .foregroundStyle(Palette.dangerText)
                 }
             }
             .font(.system(size: 12, weight: .semibold).monospacedDigit())
             if showsBars, server.isOnline {
                 HStack(spacing: 6) {
-                    Bar(fraction: server.cpu ?? 0)
-                    Bar(fraction: server.ram ?? 0)
-                    Bar(fraction: server.disk ?? 0)
+                    Bar(fraction: server.cpu)
+                    Bar(fraction: server.ram)
+                    Bar(fraction: server.disk)
                 }
                 .frame(height: 4)
                 .padding(.leading, 24)
@@ -198,15 +181,17 @@ private struct ServerLine: View {
 }
 
 private struct Bar: View {
-    var fraction: Double
+    var fraction: Double?
 
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.secondary.opacity(0.25))
-                Capsule()
-                    .fill(WidgetTone.usage(fraction))
-                    .frame(width: max(proxy.size.width * min(max(fraction, 0), 1), 4))
+                if let fraction {
+                    Capsule()
+                        .fill(Palette.usage(fraction))
+                        .frame(width: max(proxy.size.width * min(max(fraction, 0), 1), 4))
+                }
             }
         }
     }

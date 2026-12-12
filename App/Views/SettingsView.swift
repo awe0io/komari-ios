@@ -181,7 +181,7 @@ private struct PanelRow: View {
         guard let current else { return .clear }
         if current.error != nil { return Palette.danger }
         guard current.hasLoaded else { return Palette.surfaceMuted }
-        return current.onlineCount < current.nodes.count ? Palette.warning : Palette.success
+        return current.onlineCount < current.nodes.count ? Palette.danger : Palette.success
     }
 }
 
@@ -224,7 +224,7 @@ struct ErrorToast: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(Palette.warning)
+                .foregroundStyle(Palette.danger)
             Text(message)
                 .font(Typo.secondaryBody)
                 .foregroundStyle(Palette.text)

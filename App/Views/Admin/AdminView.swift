@@ -274,9 +274,9 @@ private struct AdminStatusCard: View {
     }
 
     private var tone: Color {
-        if admin.loadError != nil { return Palette.danger }
+        if admin.loadError != nil { return Palette.dangerText }
         if !admin.hasLoaded { return Palette.tertiary }
-        return offline > 0 ? Palette.warning : Palette.success
+        return offline > 0 ? Palette.dangerText : Palette.success
     }
 
     private var detail: String {
