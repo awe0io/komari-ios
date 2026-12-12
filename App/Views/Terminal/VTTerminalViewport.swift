@@ -41,7 +41,8 @@ final class VTTerminalViewport: UIView {
     private var decorations: [Decoration] = []
     private var defaultPalette = [GhosttyColorRgb](repeating: GhosttyColorRgb(), count: 256)
     private var graphemeBuffer = [UInt8](repeating: 0, count: 32)
-    var onReply: ((String) -> Void)?
+    /// 终端自己的应答（查询光标位置等），原样是字节：老式鼠标编码里可能有不是 UTF-8 的字节。
+    var onReply: ((Data) -> Void)?
 
     var hasTerminal: Bool { terminal != nil }
 
@@ -93,11 +94,9 @@ final class VTTerminalViewport: UIView {
         let reply: GhosttyTerminalWritePtyFn = { _, userdata, bytes, count in
             guard let userdata, let bytes, count > 0 else { return }
             let viewport = Unmanaged<VTTerminalViewport>.fromOpaque(userdata).takeUnretainedValue()
-            guard let text = String(bytes: UnsafeBufferPointer(start: bytes, count: count), encoding: .utf8) else {
-                return
-            }
+            let data = Data(UnsafeBufferPointer(start: bytes, count: count))
             // libghostty 只在 vt_write 里同步回调，那时就在主线程上
-            MainActor.assumeIsolated { viewport.onReply?(text) }
+            MainActor.assumeIsolated { viewport.onReply?(data) }
         }
         ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_WRITE_PTY, unsafeBitCast(reply, to: UnsafeRawPointer.self))
         let size: GhosttyTerminalSizeFn = { _, userdata, out in
@@ -164,15 +163,15 @@ final class VTTerminalViewport: UIView {
     /// Routes a swipe like a wheel: wheel reports when the app tracks the mouse, cursor keys on
     /// the alternate screen (no scrollback; DEC 1007, as Ghostty does), otherwise history.
     /// Returns input for the PTY, or nil after scrolling the viewport.
-    func scrollInput(rows: Int, at point: CGPoint) -> String? {
+    func scrollInput(rows: Int, at point: CGPoint) -> Data? {
         guard terminal != nil, rows != 0 else { return nil }
         if terminalFlag(GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING), let report = wheelReport(up: rows < 0, at: point) {
-            return String(repeating: report, count: abs(rows))
+            return Data(Array(repeating: report, count: abs(rows)).joined())
         }
         if isAlternateScreen, modeEnabled(1007) {
             let applicationCursor = modeEnabled(1)
             let key = rows < 0 ? (applicationCursor ? "\u{1B}OA" : "\u{1B}[A") : (applicationCursor ? "\u{1B}OB" : "\u{1B}[B")
-            return String(repeating: key, count: abs(rows))
+            return Data(String(repeating: key, count: abs(rows)).utf8)
         }
         scroll(rows: rows)
         return nil
@@ -194,7 +193,8 @@ final class VTTerminalViewport: UIView {
         return ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_MODE, &config) == GHOSTTY_SUCCESS && config.value
     }
 
-    private func wheelReport(up: Bool, at point: CGPoint) -> String? {
+    /// 滚轮的鼠标报告。保持字节：没开 SGR / UTF-8 扩展时坐标是单字节，第 96 列以后超过 0x7F。
+    private func wheelReport(up: Bool, at point: CGPoint) -> Data? {
         guard let terminal, let mouseEncoder, let mouseEvent, grid.width > 0, grid.height > 0 else { return nil }
         let scale = max(gridScale, 1)
         ghostty_mouse_encoder_set_from_terminal(mouseEncoder, terminal)
@@ -219,7 +219,7 @@ final class VTTerminalViewport: UIView {
         guard ghostty_mouse_encoder_encode(mouseEncoder, mouseEvent, &bytes, bytes.count, &written) == GHOSTTY_SUCCESS,
             written > 0
         else { return nil }
-        return String(bytes: bytes.prefix(written), encoding: .utf8)
+        return Data(bytes.prefix(written))
     }
 
     func scrollToBottom() {

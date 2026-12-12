@@ -259,7 +259,7 @@ final class GhosttyTerminalView: UIView, UITextFieldDelegate, UIEditMenuInteract
         clipsToBounds = true
         contentScaleFactor = traitCollection.displayScale
 
-        viewport.onReply = { [weak self] reply in self?.send(reply, fromUser: false) }
+        viewport.onReply = { [weak self] reply in self?.onInput?(reply) }
         viewport.backgroundColor = .black
         viewport.clipsToBounds = true
         viewport.contentScaleFactor = contentScaleFactor
@@ -396,10 +396,10 @@ final class GhosttyTerminalView: UIView, UITextFieldDelegate, UIEditMenuInteract
 
     // MARK: - 输入
 
-    private func send(_ text: String, fromUser: Bool = true) {
+    private func send(_ text: String) {
         guard !text.isEmpty else { return }
         // 和 Ghostty 一样，敲键就回到最底下
-        if fromUser { viewport.scrollToBottom() }
+        viewport.scrollToBottom()
         onInput?(Data(text.utf8))
     }
 
@@ -514,7 +514,7 @@ final class GhosttyTerminalView: UIView, UITextFieldDelegate, UIEditMenuInteract
             let rows = Int(total / step)
             pendingScroll = total - CGFloat(rows) * step
             if rows != 0, let input = viewport.scrollInput(rows: -rows, at: gesture.location(in: viewport)) {
-                onInput?(Data(input.utf8))
+                onInput?(input)
             }
         default:
             pendingScroll = 0
