@@ -27,5 +27,5 @@ Komari 服务器监控的原生 SwiftUI iOS 客户端（iOS 17+）。Claude Code
 
 ## 约定
 
-- SwiftTerm 锁在 1.10.1：之后的版本带构建插件，CI 要额外放行。
+- 网页终端用 Ghostty 的 libghostty-vt（官方 XCFramework，和 T3 Code 同版本），渲染层移植自 T3 Code（`App/Views/Terminal/`，MIT）。二进制不进仓库，`scripts/fetch-ghostty.sh` 按版本和哈希下载到 `Vendor/`，CI 编译前会跑；升级时改脚本里的版本和哈希。
 - 仓库是公开的：代码、提交、截图里不放面板地址、token、个人邮箱。管理员的 agent token 不显示、不保存、不打日志。

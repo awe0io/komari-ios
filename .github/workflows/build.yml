@@ -68,6 +68,9 @@ jobs:
           key: spm-${{ hashFiles('project.yml') }}
           restore-keys: spm-
 
+      - name: 下载终端内核
+        run: scripts/fetch-ghostty.sh
+
       - name: 生成 Xcode 工程
         run: |
           # 直接下官方发布包，不走 brew：mac 机器上 brew 时不时报“沙盒里检查不了文件”

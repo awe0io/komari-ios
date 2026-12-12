@@ -17,10 +17,6 @@ settings:
 packages:
   KomariKit:
     path: Packages/KomariKit
-  # 网页终端的终端模拟器。锁定版本：之后的版本带构建插件，CI 要额外放行
-  SwiftTerm:
-    url: https://github.com/migueldeicaza/SwiftTerm
-    exactVersion: 1.10.1
 
 targets:
   Komari:
@@ -31,7 +27,9 @@ targets:
       - path: Shared
     dependencies:
       - package: KomariKit
-      - package: SwiftTerm
+      # 网页终端的内核：Ghostty 的 libghostty-vt（静态库），scripts/fetch-ghostty.sh 下载
+      - framework: Vendor/ghostty-vt.xcframework
+        embed: false
       # 桌面、锁屏小组件和灵动岛
       - target: KomariWidgets
     entitlements:
@@ -83,6 +81,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.awe0.komari
+        # libghostty-vt 没有 x86_64 模拟器版本
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
