@@ -18,6 +18,8 @@ final class UpdateModel {
     @ObservationIgnored private let isDemo: Bool
     @ObservationIgnored private let defaults = UserDefaults.standard
     private static let lastCheckKey = "update.lastCheck.v1"
+    /// 查到的新版存起来：6 小时内重开 App 不再查，提示也不能丢。
+    private static let availableKey = "update.available.v1"
     private static let interval: TimeInterval = 6 * 60 * 60
 
     init(isDemo: Bool) {
@@ -26,6 +28,11 @@ final class UpdateModel {
             // 截图里看得到“有新版本”那一行
             available = AppRelease(version: "1.0.0", build: 99,
                                    ipaURL: AppRelease.sourceURL, pageURL: AppRelease.sourceURL)
+        } else if let data = defaults.data(forKey: Self.availableKey),
+                  let saved = try? JSONDecoder().decode(AppRelease.self, from: data),
+                  saved.isNewer(than: Self.currentVersion, build: Self.currentBuild) {
+            // 已经装上这一版的话就不算新版了
+            available = saved
         }
     }
 
@@ -58,12 +65,13 @@ final class UpdateModel {
                 available = nil
                 state = .upToDate
             }
+            defaults.set(available.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.availableKey)
         } catch {
             state = .failed
         }
     }
 
-    /// 手机上装了的自签工具（按 SideStore、AltStore、TrollStore 的顺序）。
+    /// 手机上装了的自签工具（按 SideStore、AltStore 的顺序）。
     var installedStores: [SideloadStore] {
         SideloadStore.allCases.filter { store in
             URL(string: "\(store.scheme)://").map { UIApplication.shared.canOpenURL($0) } ?? false

@@ -45,6 +45,10 @@ final class AppUpdateTests: XCTestCase {
         XCTAssertEqual(release.ipaURL.absoluteString, "https://github.com/x/Komari.ipa")
         XCTAssertNotNil(release.publishedAt)
 
+        // 存起来下次启动还原
+        let saved = try JSONDecoder().decode(AppRelease.self, from: JSONEncoder().encode(release))
+        XCTAssertEqual(saved, release)
+
         let noIPA = #"{"tag_name":"v0.1.6","html_url":"https://a","assets":[]}"#
         XCTAssertNil(AppRelease(github: Data(noIPA.utf8)))
     }
@@ -69,8 +73,7 @@ final class AppUpdateTests: XCTestCase {
         let components = try XCTUnwrap(URLComponents(url: install, resolvingAgainstBaseURL: false))
         XCTAssertEqual(components.queryItems?.first?.value, ipa.absoluteString)
 
-        XCTAssertEqual(SideloadStore.trollStore.installURL(ipa: ipa)?.scheme, "apple-magnifier")
-        XCTAssertNil(SideloadStore.trollStore.addSourceURL(AppRelease.sourceURL))
+        XCTAssertEqual(SideloadStore.allCases, [.sideStore, .altStore])
         XCTAssertEqual(SideloadStore.altStore.addSourceURL(AppRelease.sourceURL)?.host, "source")
     }
 }

@@ -70,7 +70,6 @@ targets:
         LSApplicationQueriesSchemes:
           - sidestore
           - altstore
-          - apple-magnifier
         # 面板后台“绑定 App”页面的二维码是 komari://pair?...，用系统相机扫也能直接打开 App
         CFBundleURLTypes:
           - CFBundleURLName: io.awe0.komari.pair

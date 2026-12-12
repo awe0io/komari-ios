@@ -5,7 +5,7 @@ import FoundationNetworking
 
 /// GitHub 上最新的一次发版。CI 每次合并到 main 都会发一个 `v<版本>-build.<构建号>` 的 Release，
 /// 里面有未签名的 IPA 和给 SideStore / AltStore 用的软件源 `apps.json`。
-public struct AppRelease: Equatable, Sendable {
+public struct AppRelease: Codable, Equatable, Sendable {
     public var version: String
     public var build: Int?
     /// 未签名的 IPA。
@@ -104,8 +104,9 @@ public struct AppRelease: Equatable, Sendable {
 }
 
 /// 把 IPA 交给自签工具安装、把软件源加进去的链接。
+/// 不放 TrollStore：它借用的 apple-magnifier:// 是系统放大器的地址，装没装 TrollStore 都能打开，判断不了。
 public enum SideloadStore: String, CaseIterable, Sendable, Identifiable {
-    case sideStore, altStore, trollStore
+    case sideStore, altStore
 
     public var id: String { rawValue }
 
@@ -113,7 +114,6 @@ public enum SideloadStore: String, CaseIterable, Sendable, Identifiable {
         switch self {
         case .sideStore: "SideStore"
         case .altStore: "AltStore"
-        case .trollStore: "TrollStore"
         }
     }
 
@@ -122,7 +122,6 @@ public enum SideloadStore: String, CaseIterable, Sendable, Identifiable {
         switch self {
         case .sideStore: "sidestore"
         case .altStore: "altstore"
-        case .trollStore: "apple-magnifier"
         }
     }
 
@@ -131,9 +130,9 @@ public enum SideloadStore: String, CaseIterable, Sendable, Identifiable {
         link(host: "install", url: ipa)
     }
 
-    /// 添加软件源。TrollStore 没有软件源，返回 nil。
+    /// 添加软件源。
     public func addSourceURL(_ source: URL) -> URL? {
-        self == .trollStore ? nil : link(host: "source", url: source)
+        link(host: "source", url: source)
     }
 
     private func link(host: String, url: URL) -> URL? {
