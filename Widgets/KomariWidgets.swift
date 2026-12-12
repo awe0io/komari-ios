@@ -138,8 +138,17 @@ private enum ExecText {
     }
 
     static func tint(_ state: ExecActivityAttributes.ContentState) -> Color {
-        if state.isDone && (state.failed > 0 || state.finished < state.total) { return .orange }
-        return .green
+        if !state.isDone { return Palette.accent }
+        return succeeded(state) ? Palette.success : Palette.danger
+    }
+
+    static func symbol(_ state: ExecActivityAttributes.ContentState) -> String {
+        if !state.isDone { return "apple.terminal" }
+        return succeeded(state) ? "checkmark.circle.fill" : "exclamationmark.circle.fill"
+    }
+
+    private static func succeeded(_ state: ExecActivityAttributes.ContentState) -> Bool {
+        state.failed == 0 && state.finished >= state.total
     }
 }
 
@@ -147,7 +156,7 @@ private struct ExecSymbol: View {
     var state: ExecActivityAttributes.ContentState
 
     var body: some View {
-        Image(systemName: state.isDone ? (ExecText.tint(state) == .green ? "checkmark.circle.fill" : "exclamationmark.circle.fill") : "apple.terminal")
+        Image(systemName: ExecText.symbol(state))
             .foregroundStyle(ExecText.tint(state))
     }
 }

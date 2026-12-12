@@ -110,7 +110,7 @@ struct NodeDetailView: View {
         let online = status?.isOnline ?? false
         return HStack(spacing: 6) {
             Circle()
-                .fill(online ? Palette.success : Palette.secondary)
+                .fill(online ? Palette.success : Palette.danger)
                 .frame(width: 7, height: 7)
             Text(([online ? "在线" : "离线"] + [headerText(node: node, status: status)].filter { !$0.isEmpty })
                 .joined(separator: " · "))
@@ -318,9 +318,9 @@ private struct ResourceRow: View {
         .accessibilityValue([value, detail].compactMap { $0 }.joined(separator: "，"))
     }
 
-    /// 用量偏高时数值跟细条一个颜色，平时是正文色。
+    /// 用量偏高时用状态色强调数值，平时是正文色。
     private var valueColor: Color {
         guard let fraction, fraction >= 0.7 else { return Palette.text }
-        return Palette.usage(fraction)
+        return Palette.usage(fraction, forText: true)
     }
 }

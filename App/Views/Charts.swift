@@ -179,7 +179,7 @@ private struct PingRow: View {
                         .foregroundStyle(Palette.text)
                     Text(detail)
                         .font(Typo.caption.monospacedDigit())
-                        .foregroundStyle((loss ?? 0) >= 5 ? Palette.warning : Palette.secondary)
+                        .foregroundStyle((loss ?? 0) >= 5 ? Palette.warningText : Palette.secondary)
                 }
             }
             .padding(.horizontal, 20)
@@ -358,7 +358,7 @@ struct ChartPlaceholder: View {
                 ProgressView()
             } else if let error {
                 Label(error.localizedDescription, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(Palette.warning)
+                    .foregroundStyle(Palette.dangerText)
             } else {
                 Text(emptyText)
                     .foregroundStyle(Palette.secondary)

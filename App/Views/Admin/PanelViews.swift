@@ -620,8 +620,8 @@ private struct LogRow: View {
 
     private var level: (title: String, color: Color)? {
         switch log.msgType {
-        case "warn": return ("提醒", Palette.warning)
-        case "error": return ("错误", Palette.danger)
+        case "warn": return ("提醒", Palette.warningText)
+        case "error": return ("错误", Palette.dangerText)
         default: return nil
         }
     }
