@@ -2,7 +2,6 @@ import SwiftUI
 import UIKit
 import QuickLook
 import UniformTypeIdentifiers
-import SwiftTerm
 import KomariKit
 
 // 远程管理：网页终端和文件管理。
@@ -210,72 +209,25 @@ struct TerminalScreen: View {
     }
 }
 
-/// SwiftTerm 的终端视图：负责画字、键盘和快捷键栏（Esc、Ctrl、Tab、方向键）。
+/// 终端视图（libghostty-vt）：负责画字、键盘和快捷键栏（Esc、Ctrl、Tab、方向键）。
 private struct TerminalSurface: UIViewRepresentable {
     let connection: TerminalConnection
 
-    func makeUIView(context: Context) -> SwiftTerm.TerminalView {
-        let view = SwiftTerm.TerminalView(frame: .zero, font: UIFont.monospacedSystemFont(ofSize: 13, weight: .regular))
-        view.nativeBackgroundColor = .black
-        view.nativeForegroundColor = UIColor(white: 0.9, alpha: 1)
-        view.terminalDelegate = context.coordinator
-        connection.onOutput = { [weak view] bytes in
-            view?.feed(byteArray: bytes)
+    func makeUIView(context: Context) -> GhosttyTerminalView {
+        let view = GhosttyTerminalView(frame: .zero)
+        view.onInput = { [weak connection] data in
+            connection?.send(ArraySlice(Array(data)))
         }
-        DispatchQueue.main.async {
-            _ = view.becomeFirstResponder()
+        view.onResize = { [weak connection] cols, rows in
+            connection?.resize(cols: cols, rows: rows)
+        }
+        connection.onOutput = { [weak view] bytes in
+            view?.feed(bytes)
         }
         return view
     }
 
-    func updateUIView(_ uiView: SwiftTerm.TerminalView, context: Context) {}
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(connection: connection)
-    }
-
-    /// SwiftTerm 在主线程回调。
-    final class Coordinator: NSObject, TerminalViewDelegate {
-        let connection: TerminalConnection
-
-        init(connection: TerminalConnection) {
-            self.connection = connection
-        }
-
-        func sizeChanged(source: SwiftTerm.TerminalView, newCols: Int, newRows: Int) {
-            MainActor.assumeIsolated {
-                connection.resize(cols: newCols, rows: newRows)
-            }
-        }
-
-        func send(source: SwiftTerm.TerminalView, data: ArraySlice<UInt8>) {
-            MainActor.assumeIsolated {
-                connection.send(data)
-            }
-        }
-
-        func clipboardCopy(source: SwiftTerm.TerminalView, content: Data) {
-            if let text = String(data: content, encoding: .utf8) {
-                MainActor.assumeIsolated {
-                    UIPasteboard.general.string = text
-                }
-            }
-        }
-
-        func requestOpenLink(source: SwiftTerm.TerminalView, link: String, params: [String: String]) {
-            guard let url = URL(string: link), url.scheme == "http" || url.scheme == "https" else { return }
-            MainActor.assumeIsolated {
-                UIApplication.shared.open(url)
-            }
-        }
-
-        func setTerminalTitle(source: SwiftTerm.TerminalView, title: String) {}
-        func hostCurrentDirectoryUpdate(source: SwiftTerm.TerminalView, directory: String?) {}
-        func scrolled(source: SwiftTerm.TerminalView, position: Double) {}
-        func bell(source: SwiftTerm.TerminalView) {}
-        func iTermContent(source: SwiftTerm.TerminalView, content: ArraySlice<UInt8>) {}
-        func rangeChanged(source: SwiftTerm.TerminalView, startY: Int, endY: Int) {}
-    }
+    func updateUIView(_ uiView: GhosttyTerminalView, context: Context) {}
 }
 
 // MARK: - 文件
