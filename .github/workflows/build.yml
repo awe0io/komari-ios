@@ -124,10 +124,15 @@ jobs:
           cp build/Komari-unsigned.ipa "$ipa"
           # 面板插件“Komari App 扫码绑定”一起发，在面板后台上传这个 zip 安装
           (cd plugin/komari-app && zip -qr ../../build/komari-app-plugin.zip .)
-          gh release create "v${version}-build.${BUILD}" "$ipa" build/komari-app-plugin.zip \
+          # SideStore / AltStore 软件源：地址固定指向最新 Release 的 apps.json，用户加一次就能自动收到新版
+          tag="v${version}-build.${BUILD}"
+          python3 scripts/altstore-source.py build/Komari.xcarchive/Products/Applications/Komari.app \
+            "$version" "$BUILD" "https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/$(basename "$ipa")" \
+            "$ipa" build/apps.json
+          gh release create "$tag" "$ipa" build/komari-app-plugin.zip build/apps.json \
             --target "$GITHUB_SHA" \
             --title "Komari ${version}（构建 ${BUILD}）" \
-            --notes "main 分支 ${GITHUB_SHA::7} 自动构建的未签名 IPA，用 AltStore、SideStore 等自签工具安装。komari-app-plugin.zip 是面板插件，在面板后台的插件页上传安装后就能扫码添加。"
+            --notes "main 分支 ${GITHUB_SHA::7} 自动构建的未签名 IPA，用 AltStore、SideStore 等自签工具安装。在 SideStore / AltStore 里添加软件源 https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/apps.json ，以后有新版会自动提醒。komari-app-plugin.zip 是面板插件，在面板后台的插件页上传安装后就能扫码添加。"
 
       - name: 截图（演示数据）
         # 构建机偶尔慢得反常（模拟器开机十几分钟），截图单独限时，不影响前面已经上传的 IPA；页面多了，给 25 分钟

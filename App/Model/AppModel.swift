@@ -15,6 +15,8 @@ final class AppModel {
     private(set) var serverStyles: [String: ServerStyle] = [:]
 
     let isDemo: Bool
+    /// 检查 GitHub 上的新版。
+    let updates: UpdateModel
 
     @ObservationIgnored private var dashboards: [UUID: DashboardModel] = [:]
     @ObservationIgnored private var admins: [UUID: AdminModel] = [:]
@@ -27,6 +29,7 @@ final class AppModel {
 
     init(launch: LaunchOptions = .current) {
         isDemo = launch.isDemo
+        updates = UpdateModel(isDemo: launch.isDemo)
         if launch.isDemo {
             Keychain.isDisabled = true
             if launch.screen != .empty {

@@ -61,6 +61,7 @@ struct SettingsView: View {
                 Section {
                     LabeledContent("版本", value: appVersion)
                         .monospacedDigit()
+                    UpdateRows(updates: app.updates)
                     Link(destination: URL(string: "https://github.com/komari-monitor/komari")!) {
                         HStack {
                             Text("Komari 项目主页")
@@ -124,6 +125,95 @@ struct SettingsView: View {
         let version = info?["CFBundleShortVersionString"] as? String ?? "–"
         let build = info?["CFBundleVersion"] as? String ?? "–"
         return "\(version)（\(build)）"
+    }
+}
+
+/// 检查更新和软件源两行。有新版时第一行变成“有新版本 1.0.0 ›”，点了选用哪个自签工具安装。
+private struct UpdateRows: View {
+    var updates: UpdateModel
+    @Environment(\.openURL) private var openURL
+    @State private var installing = false
+    @State private var addingSource = false
+    @State private var copied = false
+
+    var body: some View {
+        Group {
+            if let release = updates.available {
+                Button { installing = true } label: {
+                    row("有新版本") {
+                        Text(release.version)
+                            .font(Typo.body.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(Palette.accent)
+                    }
+                }
+                .confirmationDialog("安装 \(release.version)", isPresented: $installing, titleVisibility: .visible) {
+                    ForEach(updates.installedStores) { store in
+                        if let url = store.installURL(ipa: release.ipaURL) {
+                            Button("用 \(store.name) 安装") { openURL(url) }
+                        }
+                    }
+                    Button("在浏览器里下载") { openURL(release.pageURL) }
+                } message: {
+                    Text("新版是未签名的 IPA，交给自签工具安装后，面板和设置都会保留。")
+                }
+            } else {
+                Button {
+                    Task { await updates.check() }
+                } label: {
+                    row("检查更新", chevron: false) {
+                        switch updates.state {
+                        case .checking: ProgressView().controlSize(.small)
+                        case .upToDate: Text("已是最新").foregroundStyle(Palette.secondary)
+                        case .failed: Text("检查失败").foregroundStyle(Palette.danger)
+                        case .idle: EmptyView()
+                        }
+                    }
+                }
+                .disabled(updates.state == .checking)
+            }
+
+            Button { addingSource = true } label: {
+                row("自动更新") {
+                    Text(copied ? "已拷贝地址" : "添加软件源")
+                        .foregroundStyle(Palette.secondary)
+                }
+            }
+            .confirmationDialog("添加软件源", isPresented: $addingSource, titleVisibility: .visible) {
+                ForEach(updates.installedStores) { store in
+                    if let url = store.addSourceURL(AppRelease.sourceURL) {
+                        Button("添加到 \(store.name)") { openURL(url) }
+                    }
+                }
+                Button("拷贝软件源地址") {
+                    UIPasteboard.general.url = AppRelease.sourceURL
+                    copied = true
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                }
+            } message: {
+                Text("在 SideStore 或 AltStore 里加上这个软件源，有新版时它会提醒你，点一下就能更新。")
+            }
+            .task(id: copied) {
+                guard copied else { return }
+                try? await Task.sleep(for: .seconds(2))
+                copied = false
+            }
+        }
+    }
+
+    private func row<Value: View>(_ title: String, chevron: Bool = true, @ViewBuilder value: () -> Value) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .foregroundStyle(Palette.text)
+            Spacer(minLength: 8)
+            value()
+            if chevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Palette.tertiary.opacity(0.6))
+                    .accessibilityHidden(true)
+            }
+        }
+        .contentShape(Rectangle())
     }
 }
 
