@@ -17,13 +17,15 @@ Komari 服务器监控的原生 SwiftUI iOS 客户端（iOS 17+）。Claude Code
 
 ## 构建只在云端
 
-- 这台服务器跑不了 Xcode 和 Swift，不要在本地编译，也不要装工具链。推分支开 PR，GitHub Actions 跑：macOS 机器上模拟器编译 → 截图（main 上再加打包发版），KomariKit 单元测试同时在 Linux 机器上跑。只改 `.md` 不触发 CI。
+- 这台服务器跑不了 Xcode 和 Swift，不要在本地编译，也不要装工具链。推分支开 PR，GitHub Actions 跑（`.github/workflows/build.yml`，借鉴 T3 Code，用户定的）：先在 Linux 上跑 Plan 决定这轮干什么，没事可做就不排 mac；PR 上 macOS 机器模拟器编译，KomariKit 单元测试同时在 Linux 机器上跑。只改 `.md` 不触发 CI。
 - KomariKit 只能用 Foundation（网络相关的放在 `#if canImport(FoundationNetworking)` 后面），别引入 Apple 专有框架，不然 Linux 上的单元测试跑不了。
-- PR 截图只截描述里 `截图：35 36 37` 这一行点名的编号（改了哪些页面就写哪些），没写这一行就全截，慢的时候一张要一分多钟。
+- 截图只手动跑：`gh workflow run build.yml --ref <分支> -f screenshots=true -f shots="35 36 37"`（只截点名的编号，改了哪些页面就写哪些；不填 shots 就全截，慢的时候一张要一分多钟）。改了界面的 PR 合并前跑一次看。
+- 预览包：PR 加标签 `🚀 预览包`，再打一个未签名 IPA，发成预发布 `pr-<编号>`（不占版本号），链接贴在 PR 评论里，再推提交换成新的；PR 关掉时 `preview-cleanup.yml` 删掉。动效、手感这类截图看不出的改动，先发预览包给用户试，用户说行了再合并。
+- `pr-size.yml` 按改动行数给 PR 打 `size/XS`…`size/XL` 标签。
 - 仓库没开自动合并，也没有必需检查：`gh pr merge --auto` 会不等检查立刻合并。等 `gh pr checks` 全绿、Codex 审查的评论也处理完（见全局规则）再 `gh pr merge --squash`。
-- 合并到 main 自动打未签名 IPA，发 GitHub Release。Release 一出来就把下载链接发给用户。
+- 攒着发版：合并不打包。每天日本时间 21:00 定时跑一轮，main 上自上一个正式版以来有改动（不算文档和工作流）才打未签名 IPA、发 GitHub Release；用户要马上出版就 `gh workflow run build.yml --ref main`。Release 一出来就把下载链接发给用户。
 - 截图用演示数据：启动参数 `-demo -demo-screen <页面>`，页面就绪后调 `LaunchOptions.signalReady()`。新页面要在 `LaunchOptions.Screen`、`AdminRoute.demoPath` 登记，并在 `scripts/screenshots.sh` 加一行。用 `gh run download` 取截图来看。
-- mac 机器常排队：任务一步没跑就以 cancelled / abandoned 结束是没分到机器，`gh run rerun <id> --failed`。同一分支推新提交会自动取消旧的那轮。
+- mac 机器常排队：任务一步没跑就以 cancelled / abandoned 结束是没分到机器，`rerun-stranded.yml` 会在 Linux 上自动重跑（`scripts/rerun-stranded.sh`），一般不用手动。同一分支推新提交会自动取消旧的那轮。
 
 ## 约定
 

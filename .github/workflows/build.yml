@@ -1,33 +1,108 @@
 name: Build
 
-# macOS 构建机排队久、开机慢，所以编译、打包、截图放在一个任务里；KomariKit 单元测试在 Linux 上同时跑。改文档不触发。
+# 借鉴 T3 Code（用户要求）：
+# - PR 上编译 + KomariKit 测试，只占一台 mac。
+# - PR 加标签“🚀 预览包”再打一个未签名 IPA，发成预发布 pr-<编号>，链接贴在 PR 评论里；PR 关掉时 preview-cleanup.yml 删掉。
+# - 攒着发版：合并不打包。每天日本时间 21:00 定时跑，main 上自上一个正式版以来有 App 改动才打包发 Release；
+#   要马上发：gh workflow run build.yml --ref main
+# - 截图只手动跑：gh workflow run build.yml --ref <分支> -f screenshots=true [-f shots="35 36 37"]
+# 先在 Linux 上跑 Plan 决定这轮干什么，没事可做就不排 mac 的队。改文档不触发。
 on:
-  push:
-    branches: [main]
-    paths-ignore: ["**.md"]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths-ignore: ["**.md"]
+  schedule:
+    - cron: "0 12 * * *"
   workflow_dispatch:
     inputs:
+      screenshots:
+        description: 截图（演示数据）
+        type: boolean
+        default: false
+      shots:
+        description: 只截这些编号（如“35 36 37”），空着就全截
+        type: string
+        default: ""
       diagnose:
         description: 截图时额外诊断详情页（分时截图、调用栈、日志）
         type: boolean
         default: false
 
 concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
+  # PR 上加别的标签什么也不跑，单独一组，免得把正在跑的那轮取消掉。
+  group: build-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != '🚀 预览包' && format('-{0}', github.run_id) || '' }}
+  # 同一分支新推送取消旧的那轮；main 上一轮接一轮（每轮都可能发版）。
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
-# 发 Release 需要写权限
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  plan:
+    name: Plan
+    if: github.event.action != 'labeled' || github.event.label.name == '🚀 预览包'
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      ipa: ${{ steps.plan.outputs.ipa }}
+      release: ${{ steps.plan.outputs.release }}
+      preview: ${{ steps.plan.outputs.preview }}
+      screenshots: ${{ steps.plan.outputs.screenshots }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'schedule'
+        with:
+          fetch-depth: 0
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SCREENSHOTS: ${{ inputs.screenshots && 'true' || 'false' }}
+          # 不是 fork 来的：fork 的令牌发不了预发布
+          PREVIEW: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, '🚀 预览包') }}
+        run: |
+          set -euo pipefail
+          build=false ipa=false release=false preview=false screenshots=false
+          if [ "$EVENT" = pull_request ]; then
+            build=true
+            if [ "$PREVIEW" = true ]; then ipa=true preview=true; fi
+          elif [ "$EVENT" = workflow_dispatch ] && [ "$SCREENSHOTS" = true ]; then
+            build=true screenshots=true
+          elif [ "$REF" != refs/heads/main ]; then
+            build=true
+          else
+            release=true
+            if [ "$EVENT" = schedule ]; then
+              # 晚上的定时发版：自上一个正式版以来 App 没改动就不发
+              latest=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-pre-releases --exclude-drafts --limit 1 --json tagName -q '.[0].tagName' || true)
+              if [ -n "$latest" ] && git diff --quiet "$latest" HEAD -- . ':(exclude)*.md' ':(exclude).github'; then
+                echo "自 $latest 以来没有改动"
+                release=false
+              fi
+            fi
+            if [ "$release" = true ]; then build=true ipa=true; fi
+          fi
+          echo "build=$build ipa=$ipa release=$release preview=$preview screenshots=$screenshots"
+          {
+            echo "build=$build"
+            echo "ipa=$ipa"
+            echo "release=$release"
+            echo "preview=$preview"
+            echo "screenshots=$screenshots"
+          } >> "$GITHUB_OUTPUT"
+
   build:
     name: 编译、打包、截图
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     # arm64 机器编译快一倍多（Intel 版编译要 17 分钟）。arm64 排不上队时，在仓库变量里设 MAC_RUNNER=macos-26-intel 换回 Intel，不用改这里
     runs-on: ${{ vars.MAC_RUNNER || 'macos-26' }}
     timeout-minutes: 60
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     env:
       # brew 每次自动 update 要一两分钟
       HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -36,13 +111,14 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: 算版本号
+        id: version
         # 每次发版最后一位加一，到 9 以后进位到中间一位，中间到 9 再进到第一位（0.1.9 → 0.2.0，0.9.9 → 1.0.0）。
         # 以最新一个 Release 的版本为准；还没有 Release 时用 project.yml 里的 MARKETING_VERSION。
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           base=$(sed -nE 's/^ *MARKETING_VERSION: *"?([^"]+)"?/\1/p' project.yml | head -1)
-          latest=$(gh release list --limit 1 --json tagName -q '.[0].tagName' 2>/dev/null || true)
+          latest=$(gh release list --exclude-pre-releases --exclude-drafts --limit 1 --json tagName -q '.[0].tagName' 2>/dev/null || true)
           if [ -z "$latest" ]; then
             version="$base"
           else
@@ -55,8 +131,10 @@ jobs:
           fi
           echo "上一个 Release：${latest:-无}，这次的版本：${version}（构建 ${{ github.run_number }}）"
           echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: 后台启动模拟器
+        if: needs.plan.outputs.screenshots == 'true'
         # 模拟器开机很慢（慢的时候十几分钟），一开始就放到后台开，和编译同时进行。
         # 第一次查模拟器列表也要等好几分钟，所以整个脚本都放后台
         run: nohup scripts/screenshots.sh boot > sim-boot.log 2>&1 &
@@ -80,6 +158,8 @@ jobs:
           "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
 
       - name: 编译（模拟器）
+        # 只打包时（发版）不用：打包本身就编译了一遍
+        if: needs.plan.outputs.release != 'true'
         run: |
           set -o pipefail
           xcodebuild -project Komari.xcodeproj -scheme Komari -configuration Debug \
@@ -90,8 +170,8 @@ jobs:
             CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build-sim.log | xcbeautify --renderer github-actions
 
       - name: 打包未签名的 IPA
-        # 打包要十几分钟，PR 上用不着，只在 main 和手动运行时打
-        if: github.event_name != 'pull_request'
+        # 打包要十几分钟：只在发版和 PR 预览包时打
+        if: needs.plan.outputs.ipa == 'true'
         run: |
           set -o pipefail
           xcodebuild -project Komari.xcodeproj -scheme Komari -configuration Release \
@@ -106,15 +186,15 @@ jobs:
           (cd build/ipa && zip -qry ../Komari-unsigned.ipa Payload)
 
       - name: 上传 IPA
-        if: github.event_name != 'pull_request'
+        if: needs.plan.outputs.ipa == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: Komari-unsigned-ipa
           path: build/Komari-unsigned.ipa
 
       - name: 发布 Release
-        # 只在 main 分支有新提交时发；PR 和手动运行只留构建产物
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        # 晚上的定时发版，或在 main 上手动运行
+        if: needs.plan.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD: ${{ github.run_number }}
@@ -135,19 +215,18 @@ jobs:
             --notes "main 分支 ${GITHUB_SHA::7} 自动构建的未签名 IPA，用 AltStore、SideStore 等自签工具安装。在 SideStore / AltStore 里添加软件源 https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/apps.json ，以后有新版会自动提醒。komari-app-plugin.zip 是面板插件，在面板后台的插件页上传安装后就能扫码添加。"
 
       - name: 截图（演示数据）
-        # 构建机偶尔慢得反常（模拟器开机十几分钟），截图单独限时，不影响前面已经上传的 IPA；页面多了，给 25 分钟
-        # PR 上只截描述里“截图：35 36 37”这一行点名的页面（慢的时候一张要一分多钟），没写就全截
+        # 只手动跑。构建机偶尔慢得反常（模拟器开机十几分钟），截图单独限时；页面多了，给 25 分钟
+        # 填了 shots 就只截这些编号（慢的时候一张要一分多钟），空着就全截
+        if: needs.plan.outputs.screenshots == 'true'
         timeout-minutes: 25
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            SHOTS=$(printf '%s\n' "$PR_BODY" | sed -nE 's/^截图[:：] *//p' | head -1 | tr -cs '0-9' ' ')
-            export SHOTS
-            echo "这次只截：${SHOTS:-全部}"
-          fi
+          SHOTS=$(printf '%s' "$SHOTS_INPUT" | tr -cs '0-9' ' ')
+          export SHOTS
+          echo "这次截：${SHOTS:-全部}"
           scripts/screenshots.sh
         env:
           DIAGNOSE: ${{ inputs.diagnose && '1' || '0' }}
-          PR_BODY: ${{ github.event.pull_request.body }}
+          SHOTS_INPUT: ${{ inputs.shots }}
 
       - name: 上传日志
         if: always()
@@ -158,7 +237,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: 上传截图
-        if: always()
+        if: always() && needs.plan.outputs.screenshots == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: screenshots
@@ -167,6 +246,8 @@ jobs:
 
   kit-tests:
     name: KomariKit 单元测试（Linux）
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     # KomariKit 只用 Foundation，Linux 上就能测：不用排 mac 的队，和上面同时跑，PR 上也跑
     runs-on: ubuntu-latest
     container: swift:6.2
@@ -188,3 +269,66 @@ jobs:
           name: kit-tests-log
           path: kit-tests.log
           if-no-files-found: ignore
+
+  preview:
+    name: 预览包
+    if: needs.plan.outputs.preview == 'true'
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    # 和 preview-cleanup.yml 共用：发预览包和删预览包轮流来，后来的那个看得到先来的做了什么
+    concurrency:
+      group: preview-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      SHA: ${{ github.event.pull_request.head.sha }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Komari-unsigned-ipa
+          path: preview
+      - name: 发预发布
+        run: |
+          set -euo pipefail
+          # 构建期间 PR 关掉了：清理已经跑过或在等这一步，现在发的会留下来没人删
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .state)" != open ]; then
+            echo "PR #$PR 已关闭，不发预览包"
+            echo "closed=true" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          ipa="preview/Komari-pr$PR-${SHA:0:7}-unsigned.ipa"
+          mv preview/Komari-unsigned.ipa "$ipa"
+          tag="pr-$PR"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+          fi
+          gh release create "$tag" "$ipa" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$SHA" \
+            --title "PR #$PR 预览包" \
+            --notes "#$PR 在 ${SHA:0:7} 上的预览包，版本号按下一版 $VERSION 写。不是正式版：合并后等晚上的发版。PR 关掉时这个预览包会删掉。" \
+            --prerelease \
+            --latest=false
+          url=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[0].url')
+          echo "url=$url" >> "$GITHUB_ENV"
+      - name: 链接贴到 PR
+        if: env.closed != 'true'
+        run: |
+          set -euo pipefail
+          marker='<!-- preview-build -->'
+          body="$marker
+          📱 **预览包**（${SHA:0:7}）：$url
+
+          用 AltStore / SideStore 装上试；再推提交会换成新的。"
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" >/dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" >/dev/null
+          fi
