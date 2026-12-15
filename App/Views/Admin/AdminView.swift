@@ -58,14 +58,7 @@ struct AdminView: View {
         // 改了地址、登录方式或密钥，管理数据会换成新的一份；跟着它重新加载，不能只看面板 ID
         .task(id: admin.map { ObjectIdentifier($0) }) {
             guard let admin else { return }
-            async let clients: Void = admin.loadIfNeeded()
-            async let notification: Void = admin.panel.loadNotification()
-            async let sessions: Void = admin.panel.loadSessions()
-            async let site: Void = admin.system.loadSite()
-            async let plugins: Void = admin.system.loadPlugins()
-            async let database: Void = admin.system.loadDatabase()
-            async let me: Void = admin.system.loadMe()
-            _ = await (clients, notification, sessions, site, plugins, database, me)
+            await load(admin, force: false)
         }
         .onChange(of: app.selected?.id) {
             path = []
@@ -183,17 +176,22 @@ struct AdminView: View {
         .listStyle(.insetGrouped)
         .listSectionSpacing(20)
         .contentMargins(.top, 8, for: .scrollContent)
-        .refreshable { await reload(admin) }
+        .refreshable { await load(admin, force: true) }
     }
 
-    private func reload(_ admin: AdminModel) async {
-        async let clients: Void = admin.load()
-        async let notification: Void = admin.panel.loadNotification()
+    /// 先拉磁贴要的数量，再拉列表行尾的当前值；数据库体积进“数据”页才拉（看过一次以后下拉刷新也带上）。
+    private func load(_ admin: AdminModel, force: Bool) async {
+        async let clients: Void = force ? admin.load() : admin.loadIfNeeded()
         async let sessions: Void = admin.panel.loadSessions()
-        async let site: Void = admin.system.loadSite()
         async let plugins: Void = admin.system.loadPlugins()
-        async let database: Void = admin.system.loadDatabase()
-        _ = await (clients, notification, sessions, site, plugins, database)
+        _ = await (clients, sessions, plugins)
+        async let notification: Void = admin.panel.loadNotification()
+        async let site: Void = admin.system.loadSite()
+        async let me: Void = admin.system.loadMe()
+        _ = await (notification, site, me)
+        if force, admin.system.database != nil {
+            await admin.system.loadDatabase()
+        }
     }
 
     private func notificationSummary(_ panel: PanelModel) -> String? {
