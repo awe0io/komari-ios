@@ -357,16 +357,24 @@ final class ScannerController: UIViewController, AVCaptureMetadataOutputObjectsD
 // MARK: - 添加中 / 成功 / 失败
 
 /// 扫到绑定二维码（或者从系统相机打开链接）以后：领取会话、保存面板，告诉用户结果。
+/// 从外部打开的链接（`confirm`）先停在确认这一步：链接谁都能做，不能一点开就把面板加进来。
 struct PairingView: View {
     let link: PairingLink
     var onFinish: () -> Void = {}
 
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @State private var phase: Phase = .working
+    @State private var phase: Phase
     @State private var attempt = 0
 
+    init(link: PairingLink, confirm: Bool = false, onFinish: @escaping () -> Void = {}) {
+        self.link = link
+        self.onFinish = onFinish
+        _phase = State(initialValue: confirm ? .confirming : .working)
+    }
+
     enum Phase: Equatable {
+        case confirming
         case working
         case done(String)
         case failed(String)
@@ -398,16 +406,23 @@ struct PairingView: View {
         .padding(.horizontal, 28)
         .padding(.bottom, 20)
         .frame(maxWidth: .infinity)
-        .presentationDetents([.height(380)])
+        .presentationDetents([.height(phase == .confirming ? 430 : 380)])
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(phase == .working)
         .motion(Motion.spring, value: phase)
-        .task(id: attempt) { await pair() }
+        .task(id: attempt) {
+            guard phase != .confirming else { return }
+            await pair()
+        }
     }
 
     @ViewBuilder
     private var symbol: some View {
         switch phase {
+        case .confirming:
+            Image(systemName: "qrcode")
+                .font(.system(size: 52))
+                .foregroundStyle(Palette.accent)
         case .working:
             ProgressView()
                 .controlSize(.large)
@@ -426,6 +441,7 @@ struct PairingView: View {
 
     private var title: String {
         switch phase {
+        case .confirming: return "添加“\(displayName)”？"
         case .working: return "正在添加“\(displayName)”"
         case .done(let name): return "已添加“\(name)”"
         case .failed: return "没能添加"
@@ -434,6 +450,17 @@ struct PairingView: View {
 
     private var message: String {
         switch phase {
+        case .confirming:
+            var lines = [link.url.absoluteString]
+            if link.url.scheme?.lowercased() == "http" {
+                lines.append("这个地址没有加密（http），密码和会话会明文传输。")
+            }
+            if app.hasPanel(at: link.url) {
+                lines.append("这个面板已经添加过，确认后改用扫码登录。")
+            } else {
+                lines.append("确认是你自己的面板再添加。")
+            }
+            return lines.joined(separator: "\n")
         case .working: return KomariAddress.display(link.url)
         case .done: return "已经登录，可以查看和管理服务器了。以后在面板后台的“绑定 App”页面可以解绑这台手机。"
         case .failed(let reason): return reason
@@ -443,6 +470,16 @@ struct PairingView: View {
     @ViewBuilder
     private var button: some View {
         switch phase {
+        case .confirming:
+            VStack(spacing: 4) {
+                Button("添加") {
+                    phase = .working
+                    attempt += 1
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                Button("取消") { dismiss() }
+                    .frame(minHeight: 44)
+            }
         case .working:
             Button("完成") {}
                 .buttonStyle(PrimaryButtonStyle(isWorking: true))

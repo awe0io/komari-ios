@@ -15,12 +15,15 @@ const CODE_TTL_MS = 5 * 60 * 1000;
 /// 领取成功后绑定码再留 2 分钟，让后台页面看到“已绑定”
 const CLAIMED_KEEP_MS = 2 * 60 * 1000;
 const MAX_PENDING = 20;
-/// 每分钟最多 30 次错误的领取，防止乱试
-const MAX_FAILED_PER_MINUTE = 30;
+/// 同一个 IP 每分钟最多 10 次错误的领取，防止乱试。按 IP 算：别人乱试不会把管理员自己锁在外面
+const MAX_FAILED_PER_IP = 10;
+/// 所有 IP 加起来的兜底上限（绑定码 24 字节随机数，猜不中，这只是挡住刷接口）
+const MAX_FAILED_PER_MINUTE = 300;
 
 /** 绑定码 → { userUUID, expires, claimed: { device, at } | null } */
 const pending = new Map();
-let failedClaims = [];
+/** IP → 最近一分钟里失败的时间 */
+let failedClaims = new Map();
 
 function load() {
   server.route("GET", PREFIX + "/info", handle(info));
@@ -33,7 +36,7 @@ function load() {
 
 function unload() {
   pending.clear();
-  failedClaims = [];
+  failedClaims = new Map();
 }
 
 // MARK: - 路由
@@ -69,20 +72,22 @@ async function pairStatus(req) {
 }
 
 async function claim(req) {
-  rateLimit();
+  const ip = String((req.context && req.context.remote_ip) || "");
+  rateLimit(ip);
   const body = jsonBody(req);
   const code = String(body.code || "");
   const entry = pending.get(code);
   if (!entry || entry.expires < Date.now()) {
-    failedClaims.push(Date.now());
+    recordFailure(ip);
     throw failure(404, "invalid_code", "二维码已失效，请在面板后台刷新后重新扫码");
   }
   if (entry.claimed) {
-    failedClaims.push(Date.now());
+    recordFailure(ip);
     throw failure(409, "already_claimed", "这个二维码已经用过了，请在面板后台刷新后重新扫码");
   }
   const device = cleanDevice(body.device);
-  // 先占住，避免同一个码被同时领取两次
+  // 先占住，避免同一个码被同时领取两次；写库失败时原样放回去，二维码还能再扫
+  const codeExpires = entry.expires;
   entry.claimed = { device, at: Date.now() };
   entry.expires = Date.now() + CLAIMED_KEEP_MS;
 
@@ -110,6 +115,7 @@ async function claim(req) {
     });
   } catch (error) {
     entry.claimed = null;
+    entry.expires = codeExpires;
     throw error;
   }
   notifyBound(device, req);
@@ -120,10 +126,10 @@ async function claim(req) {
   };
 }
 
-async function listDevices() {
+async function listDevices(req) {
   const rows = await query(
-    "SELECT session, user_agent, ip, latest_online, latest_ip, expires, created_at FROM sessions WHERE login_method = ? ORDER BY created_at DESC",
-    [LOGIN_METHOD],
+    "SELECT session, user_agent, ip, latest_online, latest_ip, expires, created_at FROM sessions WHERE login_method = ? AND uuid = ? ORDER BY created_at DESC",
+    [LOGIN_METHOD, userUUID(req)],
     200,
   );
   const now = Date.now();
@@ -143,7 +149,7 @@ async function listDevices() {
 async function revokeDevice(req) {
   const id = String(jsonBody(req).id || "");
   if (!id) throw failure(400, "invalid_request", "缺少设备");
-  const rows = await query("SELECT session FROM sessions WHERE login_method = ?", [LOGIN_METHOD], 500);
+  const rows = await query("SELECT session FROM sessions WHERE login_method = ? AND uuid = ?", [LOGIN_METHOD, userUUID(req)], 500);
   const match = rows.find((row) => deviceID(String(row[0])) === id);
   if (!match) throw failure(404, "not_found", "这台设备已经解绑了");
   await server.call("admin:deleteSession", { session: String(match[0]) });
@@ -208,12 +214,25 @@ function jsonBody(req) {
   }
 }
 
-function rateLimit() {
+function rateLimit(ip) {
   const minuteAgo = Date.now() - 60 * 1000;
-  failedClaims = failedClaims.filter((time) => time > minuteAgo);
-  if (failedClaims.length >= MAX_FAILED_PER_MINUTE) {
+  let total = 0;
+  for (const [key, times] of failedClaims) {
+    const recent = times.filter((time) => time > minuteAgo);
+    if (recent.length) failedClaims.set(key, recent);
+    else failedClaims.delete(key);
+    total += recent.length;
+  }
+  const mine = failedClaims.get(ip) || [];
+  if (mine.length >= MAX_FAILED_PER_IP || total >= MAX_FAILED_PER_MINUTE) {
     throw failure(429, "rate_limited", "尝试太频繁，请一分钟后再试");
   }
+}
+
+function recordFailure(ip) {
+  const times = failedClaims.get(ip) || [];
+  times.push(Date.now());
+  failedClaims.set(ip, times);
 }
 
 function cleanPending() {

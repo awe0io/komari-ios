@@ -154,7 +154,7 @@ final class DashboardModel {
     /// 扫码绑定：会话被解绑或过期就只能重新扫码。公开接口照样能用，所以单独问一下还算不算登录。
     private func checkPairing(for instance: Instance) async {
         guard let token = instance.secret(.session) else {
-            authIssue = .unauthorized("还没有扫码绑定")
+            authIssue = .unauthorized("绑定已失效，请在面板后台重新扫码")
             return
         }
         let generation = self.generation

@@ -55,3 +55,16 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## QR Code Generator for JavaScript
+
+`plugin/komari-app/pages/qrcode.js`（面板插件里画绑定二维码）原样来自 Kazuhiko Arase 的 [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator)，MIT 许可，版权声明保留在文件开头。
+
+```
+Copyright (c) 2009 Kazuhiko Arase
+Licensed under the MIT license: http://www.opensource.org/licenses/mit-license.php
+```
+
+## Natural Earth
+
+首页地球的陆地点和国家位置（`App/Model/GlobeData.swift`，由 `scripts/globe/make_globe.py` 生成）来自 [Natural Earth](https://www.naturalearthdata.com/)，公有领域。

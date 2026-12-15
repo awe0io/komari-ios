@@ -207,6 +207,8 @@ struct ChangePasswordView: View {
         switch await system.updateAccount(password: password, code: showsCode ? code : nil) {
         case .done:
             let instance = admin.dashboard.instance
+            // 内嵌网页后台里还是旧会话的 Cookie，已经失效了
+            PanelWebSession.forget(instance.id)
             switch instance.auth {
             case .password:
                 // 换上新密码，旧会话已经失效，下次请求时自动重新登录
@@ -214,6 +216,8 @@ struct ChangePasswordView: View {
                 instance.setSecret(nil, .session)
                 finished = "其他设备都要用新密码重新登录。"
             case .app:
+                // 绑定的会话也失效了：丢掉它，首页下一轮就会提示重新扫码
+                instance.setSecret(nil, .session)
                 finished = "这台手机的扫码绑定也失效了，请在网页后台重新扫码。"
             case .apiKey:
                 finished = "其他设备都要用新密码重新登录。"

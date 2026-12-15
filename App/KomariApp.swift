@@ -1,11 +1,17 @@
 import SwiftUI
 import BackgroundTasks
+import KomariKit
 
 @main
 struct KomariApp: App {
     @State private var app = AppModel()
     @AppStorage(PrefKey.appearance) private var appearance: Appearance = .system
     @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        // 上次没来得及删的下载（备份、远程文件）
+        Downloads.clearAll()
+    }
 
     var body: some Scene {
         WindowGroup {
