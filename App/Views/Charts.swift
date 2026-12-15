@@ -108,7 +108,7 @@ struct PingCard: View {
 
                     ZStack {
                         if points.isEmpty {
-                            ChartPlaceholder(isLoading: history.isLoading, error: history.error, emptyText: "这段时间没有延迟记录")
+                            ChartPlaceholder(isLoading: history.isLoading, error: history.pingError, emptyText: "这段时间没有延迟记录")
                         } else {
                             TimeSeriesChart(
                                 points: points,

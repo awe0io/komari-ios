@@ -24,6 +24,11 @@ final class DashboardModel {
     @ObservationIgnored private var lastFullRefresh = Date.distantPast
     /// 配置变了以后，丢掉还在路上的旧请求结果。
     @ObservationIgnored private var generation = 0
+    /// 刷新的序号：轮询、下拉、管理操作后的刷新会并行跑，晚发出的结果先到了，早发出的就丢掉，免得旧状态盖掉新状态。
+    @ObservationIgnored private var refreshSequence = 0
+    @ObservationIgnored private var appliedRefresh = 0
+    /// 正在进行的续登。首页和后台会同时要客户端，会话过期时只登录一次，大家等同一个结果。
+    @ObservationIgnored private var sessionTask: (generation: Int, task: Task<Void, Never>)?
 
     init(instance: Instance, isDemo: Bool = false) {
         self.instance = instance
@@ -101,6 +106,10 @@ final class DashboardModel {
         }
         let generation = self.generation
         let instance = self.instance
+        refreshSequence += 1
+        let sequence = refreshSequence
+        /// 这一轮的结果还能不能用：配置没变，也没有更晚发出的刷新已经写进来
+        func isCurrent() -> Bool { generation == self.generation && sequence > appliedRefresh }
         do {
             if full || nodes.isEmpty {
                 if instance.auth == .password {
@@ -118,7 +127,8 @@ final class DashboardModel {
                 let (nodes, statuses) = try await (nodesTask, statusTask)
                 let settings = try? await settingsTask
                 let version = try? await versionTask
-                guard generation == self.generation else { return }
+                guard isCurrent() else { return }
+                appliedRefresh = sequence
                 self.nodes = nodes
                 self.statuses = statuses
                 if let settings { self.settings = settings }
@@ -126,7 +136,8 @@ final class DashboardModel {
                 lastFullRefresh = Date()
             } else {
                 let statuses = try await KomariClient(baseURL: instance.url, credential: instance.credential).latestStatus()
-                guard generation == self.generation else { return }
+                guard isCurrent() else { return }
+                appliedRefresh = sequence
                 self.statuses = statuses
                 // 有新节点上线了，下一轮把节点信息也拉一遍
                 if statuses.keys.contains(where: { key in !nodes.contains { $0.uuid == key } }) {
@@ -139,7 +150,9 @@ final class DashboardModel {
         } catch is CancellationError {
             return
         } catch {
-            guard generation == self.generation else { return }
+            // 更晚发出的刷新已经成功了，旧的失败不算数
+            guard isCurrent() else { return }
+            appliedRefresh = sequence
             let failure = (error as? KomariError) ?? .transport(error.localizedDescription)
             self.error = failure
             // 扫码绑定的会话被解绑或过期了，只能重新扫码
@@ -163,15 +176,35 @@ final class DashboardModel {
     }
 
     /// 账号密码方式：会话失效时用保存的密码自动重新登录。需要两步验证码时只能等用户来填。
+    /// 同时有好几处要用时合并成一次，免得并发发出好几个登录请求（多出会话、撞上登录限流）。
     private func ensureSession(for instance: Instance) async {
+        if let running = sessionTask, running.generation == generation {
+            await running.task.value
+            return
+        }
         let generation = self.generation
+        let task = Task { await self.renewSession(for: instance, generation: generation) }
+        sessionTask = (generation, task)
+        await task.value
+        if sessionTask?.task == task { sessionTask = nil }
+    }
+
+    private func renewSession(for instance: Instance, generation: Int) async {
         if let token = instance.secret(.session) {
             let client = KomariClient(baseURL: instance.url, credential: .session(token))
-            let me = try? await client.me()
-            // 等旧面板回话期间换了面板：密码可能已经是新面板的，别拿它去登录旧地址
-            guard generation == self.generation else { return }
-            if let me, me.isLoggedIn {
-                authIssue = nil
+            do {
+                let me = try await client.me()
+                // 等旧面板回话期间换了面板：密码可能已经是新面板的，别拿它去登录旧地址
+                guard generation == self.generation else { return }
+                if me.isLoggedIn {
+                    authIssue = nil
+                    return
+                }
+            } catch let error as KomariError where error.isAuthProblem {
+                // 会话确实失效了，往下重新登录
+                guard generation == self.generation else { return }
+            } catch {
+                // 网络抖动、超时：会话多半还有效，下一轮再问。这时去重新登录，开了两步验证的账号会被误判成要验证码
                 return
             }
         }
