@@ -240,11 +240,14 @@ public extension KomariClient {
     }
 
     /// 把服务器上的文件下载到本机临时目录，返回本地路径。
-    func downloadFile(_ uuid: String, path: String) async throws -> URL {
+    /// `progress` 随时回报已经收到的字节数（Linux 上不回报）。取消外面的 Task 就停止下载。
+    func downloadFile(_ uuid: String, path: String,
+                      progress: (@Sendable (Int64) -> Void)? = nil) async throws -> URL {
         let name = (path as NSString).lastPathComponent
         return try await download(path: "api/admin/client/\(uuid)/file/download",
                                   query: [URLQueryItem(name: "path", value: path)],
-                                  fallbackName: name.isEmpty ? "download" : name)
+                                  fallbackName: name.isEmpty ? "download" : name,
+                                  progress: progress)
     }
 
     /// 分块上传本机文件到服务器上的 `path`。`progress` 在每块传完后回调 0...1。
@@ -387,12 +390,18 @@ extension KomariClient {
     }
 
     /// 下载到 `Downloads` 下。文件名优先用面板给的。用完调 `Downloads.discard`。
-    func download(path: String, query: [URLQueryItem], fallbackName: String) async throws -> URL {
+    func download(path: String, query: [URLQueryItem], fallbackName: String,
+                  progress: (@Sendable (Int64) -> Void)? = nil) async throws -> URL {
         let request = makeRequest(endpoint(path, query: query))
         let temporary: URL
         let http: HTTPURLResponse
         do {
+            #if canImport(FoundationNetworking)
             let (location, response) = try await Self.transferSession.download(for: request)
+            #else
+            let delegate = progress.map(ReceivedBytesObserver.init)
+            let (location, response) = try await Self.transferSession.download(for: request, delegate: delegate)
+            #endif
             guard let response = response as? HTTPURLResponse else {
                 throw KomariError.transport("服务器的响应无法识别")
             }
@@ -439,3 +448,32 @@ extension KomariClient {
         return nil
     }
 }
+
+#if !canImport(FoundationNetworking)
+/// 下载时盯着已经收到的字节数。面板转发 agent 的文件流，不一定带 Content-Length，
+/// 所以只报字节数，比例由调用方按文件大小算。
+private final class ReceivedBytesObserver: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let report: @Sendable (Int64) -> Void
+    private let lock = NSLock()
+    private var observation: NSKeyValueObservation?
+
+    init(_ report: @escaping @Sendable (Int64) -> Void) {
+        self.report = report
+    }
+
+    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        let report = self.report
+        let observation = task.observe(\.countOfBytesReceived, options: [.new]) { task, _ in
+            report(task.countOfBytesReceived)
+        }
+        lock.withLock { self.observation = observation }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        lock.withLock {
+            observation?.invalidate()
+            observation = nil
+        }
+    }
+}
+#endif

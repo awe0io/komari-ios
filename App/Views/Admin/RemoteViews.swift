@@ -240,10 +240,23 @@ final class TransferProgress {
     var name = ""
 }
 
+/// 文件页的上级目录：路径和那一页的返回动作，标题菜单靠它一下跳回上级或根目录。
+struct FolderStop {
+    var path: String
+    var dismiss: DismissAction
+}
+
 struct FileBrowserView: View {
     let admin: AdminModel
     let uuid: String
     var path = "/"
+    /// 从根目录到上一级的每一页（Windows 的根目录列出各个盘，路径是 /C、/D）
+    var ancestors: [FolderStop] = []
+
+    /// 超过这个大小的文件，下载前先问一下，下载时显示进度、可以取消
+    static let largeFile: Int64 = 20 * 1024 * 1024
+
+    @Environment(\.dismiss) private var dismiss
 
     @State private var files: [RemoteFile]?
     @State private var error: String?
@@ -256,8 +269,13 @@ struct FileBrowserView: View {
     @State private var deleting: RemoteFile?
     @State private var toast: String?
     @State private var upload = TransferProgress()
+    @State private var download = TransferProgress()
+    @State private var downloading: Task<Void, Never>?
+    @State private var confirmingDownload: RemoteFile?
 
-    private var title: String {
+    private var title: String { name(of: path) }
+
+    private func name(of path: String) -> String {
         path == "/" ? (admin.client(uuid)?.displayName ?? "/") : (path as NSString).lastPathComponent
     }
 
@@ -280,6 +298,7 @@ struct FileBrowserView: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarTitleMenu { pathMenu }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
@@ -319,6 +338,12 @@ struct FileBrowserView: View {
             Button("好") { Task { await rename(file) } }
             Button("取消", role: .cancel) {}
         }
+        .confirmationDialog("下载“\(confirmingDownload?.name ?? "")”？", isPresented: confirmingDownloadBinding,
+                            titleVisibility: .visible, presenting: confirmingDownload) { file in
+            Button("下载") { startDownload(file) }
+        } message: { file in
+            Text("文件有 \(KomariFormat.bytes(Double(file.size)))，下载完用预览打开。")
+        }
         .confirmationDialog("删除“\(deleting?.name ?? "")”？", isPresented: deletingBinding, titleVisibility: .visible,
                             presenting: deleting) { file in
             Button("删除", role: .destructive) { Task { await delete(file) } }
@@ -332,26 +357,39 @@ struct FileBrowserView: View {
         }
         .motion(Motion.spring, value: toast)
         .motion(Motion.standard, value: upload.value == nil)
+        .motion(Motion.standard, value: download.value == nil)
+    }
+
+    /// 点标题弹出的菜单：一下跳回任意一级上级目录，或者拷贝当前路径。
+    @ViewBuilder
+    private var pathMenu: some View {
+        ForEach(Array(ancestors.enumerated()).reversed(), id: \.offset) { index, stop in
+            Button(name(of: stop.path), systemImage: index == 0 ? "externaldrive" : "folder") {
+                // 弹出这一级下面的那一页，后面的跟着一起退掉
+                if index + 1 < ancestors.count {
+                    ancestors[index + 1].dismiss()
+                } else {
+                    dismiss()
+                }
+            }
+        }
+        Button("复制路径", systemImage: "doc.on.doc") {
+            UIPasteboard.general.string = path
+        }
     }
 
     private func list(_ files: [RemoteFile]) -> some View {
         List {
             if let progress = upload.value {
                 Section {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("正在上传 \(upload.name)")
-                                .lineLimit(1)
-                            Spacer()
-                            Text(KomariFormat.percent(fraction: progress))
-                                .monospacedDigit()
-                                .foregroundStyle(Palette.secondary)
-                        }
-                        .font(Typo.secondaryBody)
-                        UsageBar(fraction: progress, tint: Palette.accent)
-                            .frame(height: 4)
+                    TransferRow(title: "正在上传 \(upload.name)", progress: progress)
+                }
+            }
+            if let progress = download.value {
+                Section {
+                    TransferRow(title: "正在下载 \(download.name)", progress: progress) {
+                        downloading?.cancel()
                     }
-                    .padding(.vertical, 4)
                 }
             }
 
@@ -385,16 +423,17 @@ struct FileBrowserView: View {
     private func row(_ file: RemoteFile) -> some View {
         if file.isDir {
             NavigationLink {
-                FileBrowserView(admin: admin, uuid: uuid, path: file.path)
+                FileBrowserView(admin: admin, uuid: uuid, path: file.path,
+                                ancestors: ancestors + [FolderStop(path: path, dismiss: dismiss)])
                     .secondaryPage()
             } label: {
                 FileRow(file: file, isBusy: false)
             }
         } else {
             Button {
-                Task { await open(file) }
+                open(file)
             } label: {
-                FileRow(file: file, isBusy: opening == file.path)
+                FileRow(file: file, isBusy: opening == file.path && download.value == nil)
             }
             .disabled(opening != nil)
         }
@@ -403,7 +442,8 @@ struct FileBrowserView: View {
     @ViewBuilder
     private func menu(for file: RemoteFile) -> some View {
         if !file.isDir {
-            Button("打开", systemImage: "eye") { Task { await open(file) } }
+            Button("打开", systemImage: "eye") { open(file) }
+                .disabled(opening != nil)
         }
         Button("重命名", systemImage: "pencil") {
             newName = file.name
@@ -417,6 +457,10 @@ struct FileBrowserView: View {
 
     private var renamingBinding: Binding<Bool> {
         Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
+    }
+
+    private var confirmingDownloadBinding: Binding<Bool> {
+        Binding(get: { confirmingDownload != nil }, set: { if !$0 { confirmingDownload = nil } })
     }
 
     private var deletingBinding: Binding<Bool> {
@@ -441,13 +485,58 @@ struct FileBrowserView: View {
         }
     }
 
-    /// 下载到本机，用系统预览打开（预览里可以分享、存到“文件”）。
-    private func open(_ file: RemoteFile) async {
-        guard !admin.isDemo else { return }
+    /// 下载到本机，用系统预览打开（预览里可以分享、存到“文件”）。大文件先问一下。
+    private func open(_ file: RemoteFile) {
+        guard opening == nil else { return }
+        if file.size >= Self.largeFile {
+            confirmingDownload = file
+        } else {
+            startDownload(file)
+        }
+    }
+
+    private func startDownload(_ file: RemoteFile) {
+        guard opening == nil else { return }
         opening = file.path
-        defer { opening = nil }
+        downloading = Task { await fetch(file) }
+    }
+
+    private func fetch(_ file: RemoteFile) async {
+        let progress = download
+        let large = file.size >= Self.largeFile
+        if large {
+            progress.name = file.name
+            progress.value = 0
+        }
+        defer {
+            opening = nil
+            downloading = nil
+            progress.value = nil
+        }
+        if admin.isDemo {
+            guard large else { return }
+            for step in 1...20 {
+                try? await Task.sleep(for: .seconds(0.1))
+                if Task.isCancelled { return }
+                progress.value = Double(step) / 20
+            }
+            return
+        }
         do {
-            preview = try await admin.dashboard.authorizedClient().downloadFile(uuid, path: file.path)
+            let size = max(file.size, 1)
+            let url = try await admin.dashboard.authorizedClient().downloadFile(uuid, path: file.path) { received in
+                guard large else { return }
+                let fraction = min(Double(received) / Double(size), 1)
+                // 回报来自网络线程，可能乱序到达：只往前走
+                Task { @MainActor in
+                    if let current = progress.value, fraction > current { progress.value = fraction }
+                }
+            }
+            if Task.isCancelled {
+                Downloads.discard(url)
+                return
+            }
+            preview = url
         } catch is CancellationError {
             return
         } catch {
@@ -540,6 +629,36 @@ struct FileBrowserView: View {
         } catch {
             toast = "没能上传：\(AdminModel.message(error))"
         }
+    }
+}
+
+/// 上传、下载的进度：名字、百分比、细条；能取消的行尾带一个小的“取消”。
+private struct TransferRow: View {
+    var title: String
+    var progress: Double
+    var cancel: (() -> Void)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(title)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 4)
+                Text(KomariFormat.percent(fraction: progress))
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.secondary)
+                if let cancel {
+                    Button("取消", action: cancel)
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+            }
+            .font(Typo.secondaryBody)
+            UsageBar(fraction: progress, tint: Palette.accent)
+                .frame(height: 4)
+        }
+        .padding(.vertical, 4)
     }
 }
 
