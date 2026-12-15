@@ -119,6 +119,24 @@ struct ServerDraft: Equatable {
 
     var hasTrafficLimit: Bool { (Self.number(trafficText) ?? 0) > 0 }
 
+    /// 金额填了但不是数字（粘贴了带单位的、只输了“.”）。
+    var isPriceInvalid: Bool {
+        pricing == .paid && Self.isInvalidNumber(priceText)
+    }
+
+    /// 流量限额填了但不是数字。
+    var isTrafficInvalid: Bool { Self.isInvalidNumber(trafficText) }
+
+    /// 能自动保存：数字项都是数字。不然先不交，免得把限额清成“不限”、价格清成 0。
+    var isValid: Bool { !isPriceInvalid && !isTrafficInvalid }
+
+    private static func isInvalidNumber(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty { return false }
+        guard let value = number(trimmed) else { return true }
+        return value < 0
+    }
+
     // MARK: - 换算
 
     /// 年月日换算一律用公历（本地时区）：系统用佛历、和历时，Calendar.current 的“年”和面板的 UTC 公历对不上。
