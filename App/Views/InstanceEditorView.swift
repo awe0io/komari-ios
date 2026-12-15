@@ -233,7 +233,9 @@ struct InstanceEditorView: View {
             didPair = false
             if isAdding { dismiss() } else { reloadAfterPairing() }
         }) { link in
-            PairingView(link: link, onPaired: { _ in
+            PairingView(link: link, onPaired: { paired in
+                // 编辑面板 A 时扫到的是面板 B：绑定的是别的面板，A 的表单和凭据原样留着
+                if case .edit(let id) = mode, paired.id != id { return }
                 didPair = true
                 // 绑定页还开着，先把表单换成新的登录方式
                 if !isAdding { reloadAfterPairing() }
