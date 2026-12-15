@@ -205,7 +205,7 @@ enum SnapshotStore {
     /// 写进新的快照，更新当前面板和面板列表；列表里没有的面板（删掉了）的快照一起丢掉。
     static func update(current: String?, panels: [PanelRef], snapshots: [PanelSnapshot]) {
         guard let url = containerURL?.appendingPathComponent(fileName) else { return }
-        var library = library() ?? SnapshotLibrary()
+        var library = library() ?? migratedLibrary(current: current)
         library.current = current
         library.panels = panels
         for snapshot in snapshots {
@@ -234,6 +234,16 @@ enum SnapshotStore {
         return [fileName, legacyFileName].allSatisfy {
             !FileManager.default.fileExists(atPath: container.appendingPathComponent($0).path)
         }
+    }
+
+    /// 第一次写新文件：旧文件里那份（升级前的当前面板）先搬过来，这次刷新失败也不丢。
+    private static func migratedLibrary(current: String?) -> SnapshotLibrary {
+        var library = SnapshotLibrary()
+        if let current, var snapshot = legacy() {
+            snapshot.panelID = current
+            library.snapshots[current] = snapshot
+        }
+        return library
     }
 
     private static func legacy() -> PanelSnapshot? {
