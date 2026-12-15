@@ -146,7 +146,7 @@ struct InstanceEditorView: View {
                     .disabled(isWorking || !canConnect)
                 } footer: {
                     if case .failed(let message) = testResult {
-                        Text(message).foregroundStyle(Palette.danger)
+                        Text(message).foregroundStyle(Palette.dangerText)
                     }
                 }
 
@@ -262,7 +262,7 @@ struct InstanceEditorView: View {
                 Label(text, systemImage: "checkmark.circle.fill")
                     .labelStyle(.titleAndIcon)
                     .font(Typo.secondaryBody)
-                    .foregroundStyle(Palette.success)
+                    .foregroundStyle(Palette.successText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             case .failed?:

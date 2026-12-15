@@ -19,6 +19,7 @@ struct AdminView: View {
             content
                 .navigationTitle("后台")
                 .toolbarTitleDisplayMode(.inlineLarge)
+                .panelSwitcher()
                 .navigationDestination(for: AdminRoute.self) { route in
                     Group {
                         if let admin {
@@ -106,7 +107,7 @@ struct AdminView: View {
                 AdminStatusCard(admin: admin, instance: instance)
             } footer: {
                 if app.instances.count > 1 {
-                    Text("改动直接保存到这个面板。在“设置”里切换面板。")
+                    Text("改动直接保存到这个面板。点标题切换面板。")
                 }
             }
 

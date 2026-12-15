@@ -1,5 +1,6 @@
 import SwiftUI
 import KomariKit
+import UIKit
 
 /// 一台服务器的详情：实时数据块 → 历史图表 → 延迟 → 运行状态 → 系统信息 → 账单。
 struct NodeDetailView: View {
@@ -11,6 +12,9 @@ struct NodeDetailView: View {
     @State private var history = NodeHistoryModel()
     @State private var range: HistoryRange = .hour1
     @State private var editing = false
+    @State private var browsingFiles = false
+    @State private var terminalOpen = false
+    @State private var executing = false
 
     private static let bottomID = "bottom"
     private static let historyID = "history"
@@ -71,7 +75,11 @@ struct NodeDetailView: View {
             .background(Palette.background)
             .navigationTitle(node.displayName)
             .toolbar {
-                if admin != nil {
+                if let admin {
+                    // 排查问题时看完曲线就要连上去：终端、文件、执行命令、复制 IP 放在这里，不用退回列表长按
+                    ToolbarItem(placement: .topBarTrailing) {
+                        tools(admin: admin, online: status?.isOnline ?? false)
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("编辑") { editing = true }
                     }
@@ -82,6 +90,30 @@ struct NodeDetailView: View {
                     ServerEditorView(admin: admin, uuid: uuid)
                         .secondaryPage()
                 }
+            }
+            .navigationDestination(isPresented: $browsingFiles) {
+                if let admin {
+                    FileBrowserView(admin: admin, uuid: uuid)
+                        .secondaryPage()
+                }
+            }
+            .fullScreenCover(isPresented: $terminalOpen) {
+                if let admin {
+                    NavigationStack {
+                        TerminalScreen(admin: admin, uuid: uuid) { terminalOpen = false }
+                    }
+                }
+            }
+            .sheet(isPresented: $executing) {
+                if let admin {
+                    NavigationStack {
+                        ExecView(admin: admin, preselected: [uuid])
+                    }
+                }
+            }
+            .task {
+                // 复制 IP 要用管理接口里的 IP
+                await admin?.loadIfNeeded()
             }
             .task(id: range) {
                 await history.load(uuid: uuid, range: range, dashboard: model)
@@ -105,6 +137,37 @@ struct NodeDetailView: View {
     }
 
     // MARK: - 头部
+
+    private func tools(admin: AdminModel, online: Bool) -> some View {
+        Menu {
+            Button {
+                terminalOpen = true
+            } label: {
+                Label("终端", systemImage: "terminal")
+            }
+            .disabled(!online)
+            Button {
+                browsingFiles = true
+            } label: {
+                Label("文件", systemImage: "folder")
+            }
+            .disabled(!online)
+            Button {
+                executing = true
+            } label: {
+                Label("执行命令", systemImage: "apple.terminal")
+            }
+            if let ip = admin.client(uuid)?.address {
+                Button {
+                    UIPasteboard.general.string = ip
+                } label: {
+                    Label("复制 IP", systemImage: "doc.on.doc")
+                }
+            }
+        } label: {
+            Label("工具", systemImage: "ellipsis")
+        }
+    }
 
     private func header(node: Node, status: NodeStatus?) -> some View {
         let online = status?.isOnline ?? false

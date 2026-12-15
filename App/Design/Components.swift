@@ -99,47 +99,7 @@ struct IconBlock: View {
     }
 }
 
-// MARK: - 数据块
-
-/// 圆角 24 的数据块：标题、主数值、进度、补充说明。
-struct MetricTile: View {
-    var title: String
-    var value: String
-    var detail: String?
-    var fraction: Double?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(Typo.caption)
-                .foregroundStyle(Palette.secondary)
-            Text(value)
-                .font(Typo.tileValue)
-                .foregroundStyle(Palette.text)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .liveNumber(value)
-            if let fraction {
-                UsageBar(fraction: fraction)
-                    .frame(height: 6)
-            }
-            if let detail {
-                Text(detail)
-                    .font(Typo.caption.monospacedDigit())
-                    .foregroundStyle(Palette.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .liveNumber(detail)
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue([value, detail].compactMap { $0 }.joined(separator: "，"))
-    }
-}
+// MARK: - 用量
 
 /// 细进度条，轨道用 surfaceMuted，颜色随用量变化。
 struct UsageBar: View {
@@ -160,31 +120,6 @@ struct UsageBar: View {
         .motion(Motion.data, value: clamped)
         .accessibilityElement()
         .accessibilityValue(KomariFormat.percent(fraction: clamped))
-    }
-}
-
-// MARK: - 状态
-
-/// 在线 / 离线 胶囊。
-struct StatusCapsule: View {
-    var online: Bool
-
-    var body: some View {
-        HStack(spacing: 5) {
-            Circle()
-                .fill(online ? Palette.success : Palette.secondary)
-                .frame(width: 7, height: 7)
-            Text(online ? "在线" : "离线")
-                .font(Typo.captionStrong)
-                .foregroundStyle(online ? Palette.success : Palette.secondary)
-        }
-        .padding(.horizontal, 10)
-        .frame(height: 24)
-        .background(
-            (online ? Palette.success.opacity(0.14) : Palette.surfaceMuted),
-            in: Capsule()
-        )
-        .accessibilityElement(children: .combine)
     }
 }
 

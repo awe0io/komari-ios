@@ -26,7 +26,7 @@
 
 ## 怎么装到手机上
 
-每次推送到 `main`，GitHub Actions 会在 macOS 上测试、编译，并发布一个 **Release**，里面是未签名的 IPA。下载最新的那个，用 AltStore、SideStore、爱思助手等工具自签后安装。
+每天晚上（日本时间 21:00）`main` 上有新改动时，GitHub Actions 会在 macOS 上编译并发布一个 **Release**，里面是未签名的 IPA。下载最新的那个，用 AltStore、SideStore、爱思助手等工具自签后安装。
 
 **自动更新**：在 SideStore 或 AltStore 里添加软件源 `https://github.com/awe0io/komari-ios/releases/latest/download/apps.json`，以后每次发版它都会提醒，点一下就更新。App 里“设置 → 检查更新”也会查新版，装了 SideStore / AltStore 的直接交给它安装。
 
@@ -48,7 +48,7 @@ open Komari.xcodeproj   # 在 Signing & Capabilities 里选自己的 Team，然�
 
 ## 用到的面板接口
 
-全部是只读的：
+首页和详情页用到的（管理功能另走 `POST /api/rpc2` 的 `admin:*` 方法）：
 
 | 用途 | 接口 |
 | --- | --- |

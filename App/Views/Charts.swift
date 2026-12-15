@@ -13,7 +13,9 @@ struct HistoryCard: View {
     @State private var metric: LoadMetric = .cpu
 
     var body: some View {
-        let points = metric.points(from: thin(history.records, limit: 360), node: node)
+        // 小结（平均、最高）用全部的点算；画图的点抽稀，但留着峰值
+        let all = metric.points(from: history.records, node: node)
+        let points = thinPreservingPeaks(all, limit: 360)
         GroupCard(title: "历史") {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
@@ -56,7 +58,7 @@ struct HistoryCard: View {
                 .motion(Motion.standard, value: history.isLoading)
                 .motion(Motion.standard, value: points.isEmpty)
 
-                if let summary = summaryText(points) {
+                if let summary = summaryText(all) {
                     Text(summary)
                         .font(Typo.caption.monospacedDigit())
                         .foregroundStyle(Palette.secondary)
@@ -92,7 +94,7 @@ struct PingCard: View {
         let tasks = self.tasks
         if !tasks.isEmpty {
             let taskID = selectedTask.flatMap { id in tasks.contains { $0.id == id } ? id : nil } ?? tasks[0].id
-            let points = thin(history.ping?.points(taskID: taskID) ?? [], limit: 360)
+            let points = thinPreservingPeaks(history.ping?.points(taskID: taskID) ?? [], limit: 360)
             GroupCard(title: "延迟", footer: footer) {
                 VStack(alignment: .leading, spacing: 8) {
                     MenuCapsule(
@@ -165,6 +167,15 @@ private struct PingRow: View {
     var loss: Double?
     var showsSeparator: Bool
 
+    /// 丢包 5% 起蓝色提醒，20% 起红色：大半丢包已经是线路出问题了
+    private var lossColor: Color {
+        switch loss ?? 0 {
+        case 20...: return Palette.dangerText
+        case 5...: return Palette.warningText
+        default: return Palette.secondary
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
@@ -179,7 +190,7 @@ private struct PingRow: View {
                         .foregroundStyle(Palette.text)
                     Text(detail)
                         .font(Typo.caption.monospacedDigit())
-                        .foregroundStyle((loss ?? 0) >= 5 ? Palette.warningText : Palette.secondary)
+                        .foregroundStyle(lossColor)
                 }
             }
             .padding(.horizontal, 20)
@@ -215,12 +226,14 @@ struct TimeSeriesChart: View {
 
     var body: some View {
         Chart {
-            ForEach(points) { point in
+            // 同一秒可能有两条记录，不拿时间当 ID
+            ForEach(Array(points.enumerated()), id: \.offset) { _, point in
                 if seriesNames.count == 1 {
                     AreaMark(
                         x: .value("时间", point.time),
                         yStart: .value("起点", 0),
-                        yEnd: .value("数值", point.value)
+                        yEnd: .value("数值", point.value),
+                        series: .value("段", point.segment)
                     )
                     .foregroundStyle(
                         LinearGradient(
@@ -232,10 +245,11 @@ struct TimeSeriesChart: View {
                     .interpolationMethod(.monotone)
                     .accessibilityHidden(true)
                 }
+                // 每段单独一条线：延迟图在连续丢包的地方断开，不把两头连起来
                 LineMark(
                     x: .value("时间", point.time),
                     y: .value("数值", point.value),
-                    series: .value("系列", point.series)
+                    series: .value("系列", "\(point.series)#\(point.segment)")
                 )
                 .foregroundStyle(by: .value("系列", point.series))
                 .interpolationMethod(.monotone)
@@ -318,7 +332,7 @@ struct TimeSeriesChart: View {
             Text(timeText(time))
                 .font(Typo.small)
                 .foregroundStyle(Palette.secondary)
-            ForEach(points.filter { $0.time == time }) { point in
+            ForEach(Array(points.filter { $0.time == time }.enumerated()), id: \.offset) { _, point in
                 Text(seriesNames.count > 1 ? "\(point.series) \(format(point.value))" : format(point.value))
                     .font(Typo.captionStrong)
                     .foregroundStyle(Palette.text)

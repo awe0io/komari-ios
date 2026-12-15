@@ -164,7 +164,7 @@ private struct UpdateRows: View {
                         switch updates.state {
                         case .checking: ProgressView().controlSize(.small)
                         case .upToDate: Text("已是最新").foregroundStyle(Palette.secondary)
-                        case .failed: Text("检查失败").foregroundStyle(Palette.danger)
+                        case .failed: Text("检查失败").foregroundStyle(Palette.dangerText)
                         case .idle: EmptyView()
                         }
                     }

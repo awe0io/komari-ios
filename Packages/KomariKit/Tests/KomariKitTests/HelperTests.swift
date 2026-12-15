@@ -228,5 +228,31 @@ final class DownloadsTests: XCTestCase {
         Downloads.discard(file)
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
         try FileManager.default.removeItem(at: outside)
+final class ChartThinningTests: XCTestCase {
+    private func series(_ values: [Double], name: String = "CPU", segment: Int = 0) -> [ChartPoint] {
+        values.enumerated().map { ChartPoint(time: Date(timeIntervalSince1970: Double($0.offset)), value: $0.element, series: name, segment: segment) }
+    }
+
+    func testKeepsShortPeak() {
+        var values = Array(repeating: 5.0, count: 5000)
+        values[2_345] = 100
+        let thinned = thinPreservingPeaks(series(values), limit: 360)
+        XCTAssertLessThanOrEqual(thinned.count, 362)
+        XCTAssertEqual(thinned.map(\.value).max(), 100, "短暂的峰值要留着")
+        XCTAssertEqual(thinned.first?.time, Date(timeIntervalSince1970: 0))
+        XCTAssertEqual(thinned.last?.time, Date(timeIntervalSince1970: 4_999))
+        XCTAssertEqual(thinned.map(\.time), thinned.map(\.time).sorted(), "时间顺序不变")
+    }
+
+    func testKeepsSeriesApart() {
+        let points = series(Array(repeating: 1, count: 1000), name: "下载") + series(Array(repeating: 2, count: 1000), name: "上传")
+        let thinned = thinPreservingPeaks(points, limit: 200)
+        XCTAssertEqual(Set(thinned.map(\.series)), ["下载", "上传"])
+        XCTAssertLessThanOrEqual(thinned.count, 204)
+    }
+
+    func testSmallInputUntouched() {
+        let points = series([1, 2, 3])
+        XCTAssertEqual(thinPreservingPeaks(points, limit: 360), points)
     }
 }

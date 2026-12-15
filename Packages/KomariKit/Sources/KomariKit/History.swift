@@ -96,11 +96,14 @@ public struct ChartPoint: Identifiable, Hashable, Sendable {
     public var time: Date
     public var value: Double
     public var series: String
+    /// 同一系列里第几段。段与段之间不连线（比如延迟图里连续丢包的地方）。
+    public var segment: Int
 
-    public init(time: Date, value: Double, series: String) {
+    public init(time: Date, value: Double, series: String, segment: Int = 0) {
         self.time = time
         self.value = value
         self.series = series
+        self.segment = segment
     }
 }
 
@@ -156,11 +159,24 @@ public struct SeriesSummary: Equatable, Sendable {
 }
 
 public extension PingHistory {
-    /// 某个任务的延迟点，丢包的点不画。
+    /// 某个任务的延迟点。丢包的点不画，并在那里断开折线（换下一段），
+    /// 免得断网期间被两头的点连成一条看着正常的线。
     func points(taskID: Int) -> [ChartPoint] {
-        (records ?? [])
-            .filter { $0.taskId == taskID && !$0.isLost }
-            .map { ChartPoint(time: $0.time, value: $0.value, series: "延迟") }
+        var points: [ChartPoint] = []
+        var segment = 0
+        var lostSinceLast = false
+        for record in records ?? [] where record.taskId == taskID {
+            if record.isLost {
+                lostSinceLast = !points.isEmpty
+                continue
+            }
+            if lostSinceLast {
+                segment += 1
+                lostSinceLast = false
+            }
+            points.append(ChartPoint(time: record.time, value: record.value, series: "延迟", segment: segment))
+        }
+        return points
     }
 
     /// 某个任务的丢包率（0–100）：优先用服务端算好的，没有就自己数。
@@ -177,4 +193,51 @@ public func thin<T>(_ items: [T], limit: Int) -> [T] {
     guard limit > 1, items.count > limit else { return items }
     let step = Double(items.count - 1) / Double(limit - 1)
     return (0..<limit).map { items[Int((Double($0) * step).rounded())] }
+}
+
+/// 图表点太多时抽稀，保留峰值：每条线（同一系列的同一段）分成若干桶，每桶留最低和最高的点，
+/// 首尾都在。等间隔抽样在 7 天、30 天的范围里会把几分钟的 CPU 打满、带宽跑满跳过去。
+public func thinPreservingPeaks(_ points: [ChartPoint], limit: Int) -> [ChartPoint] {
+    guard limit > 1, points.count > limit else { return points }
+    var groups: [[ChartPoint]] = []
+    var index: [String: Int] = [:]
+    for point in points {
+        let key = "\(point.series)\u{1}\(point.segment)"
+        if let i = index[key] {
+            groups[i].append(point)
+        } else {
+            index[key] = groups.count
+            groups.append([point])
+        }
+    }
+    var result: [ChartPoint] = []
+    result.reserveCapacity(limit + groups.count * 2)
+    for group in groups {
+        // 每条线按点数分到一份名额，至少首尾两个
+        let budget = max(2, Int(Double(limit) * Double(group.count) / Double(points.count)))
+        result += peaks(group, budget: budget)
+    }
+    return result
+}
+
+private func peaks(_ items: [ChartPoint], budget: Int) -> [ChartPoint] {
+    guard items.count > budget, budget >= 2 else { return items }
+    let buckets = max(1, budget / 2)
+    let size = Double(items.count) / Double(buckets)
+    var kept: [Int] = []
+    for bucket in 0..<buckets {
+        let lower = Int((Double(bucket) * size).rounded(.down))
+        let upper = min(items.count, Int((Double(bucket + 1) * size).rounded(.down)))
+        guard lower < upper else { continue }
+        var low = lower, high = lower
+        for i in lower..<upper {
+            if items[i].value < items[low].value { low = i }
+            if items[i].value > items[high].value { high = i }
+        }
+        kept.append(min(low, high))
+        if low != high { kept.append(max(low, high)) }
+    }
+    if kept.first != 0 { kept.insert(0, at: 0) }
+    if kept.last != items.count - 1 { kept.append(items.count - 1) }
+    return kept.map { items[$0] }
 }

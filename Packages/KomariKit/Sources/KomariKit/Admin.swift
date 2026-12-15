@@ -453,3 +453,12 @@ public extension KomariClient {
         try await rpcVoid(method: "admin:editOfflineNotification", params: .array([config.json]))
     }
 }
+
+public extension ManagedClient {
+    /// 拷贝用的 IP：有 IPv4 用 IPv4，只有 IPv6 的机器用 IPv6。
+    var address: String? {
+        [ipv4, ipv6]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+    }
+}

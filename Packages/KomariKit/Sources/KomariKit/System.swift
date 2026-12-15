@@ -295,14 +295,14 @@ public struct ClientTraffic: Decodable, Hashable, Sendable {
     public var up: Int64 { max(effectiveUp ?? 0, 0) }
     public var down: Int64 { max(effectiveDown ?? 0, 0) }
 
-    /// 按限额的计算方式算出来的已用量。
+    /// 按限额的计算方式算出来的已用量。没写计算方式时按面板的默认值“取大”算，和详情页一致。
     public var used: Int64 {
-        switch (trafficLimitType ?? "sum").lowercased() {
-        case "max": max(up, down)
+        switch (trafficLimitType ?? "max").lowercased() {
+        case "sum": up + down
         case "min": min(up, down)
         case "up": up
         case "down": down
-        default: up + down
+        default: max(up, down)
         }
     }
 

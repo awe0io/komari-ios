@@ -20,6 +20,9 @@ struct GlobeView: View {
     var onSelect: (String) -> Void = { _ in }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    /// 切到别的标签、推入详情页、滚出屏幕时停帧：看不见还每秒重画 30 次，白白费电
+    @State private var isVisible = false
     @Environment(\.colorScheme) private var colorScheme
     /// 摆动从这个时刻算起；拖动时为 nil，地球停在手指下面。
     @State private var spinStart: Date? = Date()
@@ -34,7 +37,8 @@ struct GlobeView: View {
     private static let iconSize: CGFloat = 20
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion || spinStart == nil)) { timeline in
+        TimelineView(.animation(minimumInterval: 1 / 30,
+                                paused: reduceMotion || spinStart == nil || !isVisible || scenePhase != .active)) { timeline in
             Canvas { context, size in
                 draw(in: &context, size: size, angles: angles(at: timeline.date))
             } symbols: {
@@ -45,6 +49,8 @@ struct GlobeView: View {
             }
         }
         .aspectRatio(1, contentMode: .fit)
+        .onAppear { isVisible = true }
+        .onDisappear { isVisible = false }
         .contentShape(Circle())
         .gesture(drag)
         .onTapGesture(coordinateSpace: .local) { location in
