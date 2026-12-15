@@ -20,7 +20,7 @@ public enum Credential: Sendable, Equatable {
 public struct KomariClient: Sendable {
     public let baseURL: URL
     public var credential: Credential
-    private let session: URLSession
+    let session: URLSession
 
     public init(baseURL: URL, credential: Credential = .none, session: URLSession = KomariClient.sharedSession) {
         self.baseURL = baseURL
@@ -170,6 +170,9 @@ public struct KomariClient: Sendable {
             return url
         }
         components.queryItems = query
+        // URLComponents 会留着字面的 +，面板（Gin 的 c.Query）按表单语义把它解成空格：
+        // 下载 C++.txt 会变成请求 "C  .txt"。空格已经编码成 %20，剩下的 + 都来自参数本身
+        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         return components.url ?? url
     }
 

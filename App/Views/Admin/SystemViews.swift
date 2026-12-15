@@ -404,6 +404,9 @@ struct DataManagementView: View {
 
     @State private var clearing: SystemModel.RecordScope?
     @State private var backup: SharedFile?
+    /// 备份里有所有 agent token：下载中离开页面就取消，下好了也立刻删掉
+    @State private var backingUp: Task<Void, Never>?
+    @State private var isVisible = false
 
     var body: some View {
         List {
@@ -439,10 +442,13 @@ struct DataManagementView: View {
 
             Section {
                 Button {
-                    Task {
-                        if let url = await system.downloadBackup() {
-                            backup = SharedFile(url: url)
+                    backingUp = Task {
+                        guard let url = await system.downloadBackup() else { return }
+                        guard !Task.isCancelled, isVisible else {
+                            Downloads.discard(url)
+                            return
                         }
+                        backup = SharedFile(url: url)
                     }
                 } label: {
                     HStack {
@@ -505,7 +511,14 @@ struct DataManagementView: View {
                 // 备份里有所有 agent token：分享完就删，别留在手机上
                 .onDisappear { Downloads.discard(file.url) }
         }
-        .onAppear { if system.isDemo { LaunchOptions.signalReady() } }
+        .onAppear {
+            isVisible = true
+            if system.isDemo { LaunchOptions.signalReady() }
+        }
+        .onDisappear {
+            isVisible = false
+            backingUp?.cancel()
+        }
     }
 
     private var clearingTitle: String {

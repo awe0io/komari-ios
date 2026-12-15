@@ -431,6 +431,9 @@ final class PanelWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, W
     private let state: PanelWebState
     private var observations: [NSKeyValueObservation] = []
     private var downloads: [ObjectIdentifier: URL] = [:]
+    /// 进行中的下载：页面关掉时取消，临时文件一起删
+    private var activeDownloads: [ObjectIdentifier: WKDownload] = [:]
+    private var isDetached = false
     /// 上次网页进程崩了自动重载的时间：短时间里又崩就别再重载，免得一直闪
     private var lastCrashReload: Date?
 
@@ -472,6 +475,13 @@ final class PanelWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, W
     func detach() {
         observations.removeAll()
         state.webView = nil
+        isDetached = true
+        // 下载可能是备份（里面有所有 agent token）：页面关了就别留着
+        for (id, download) in activeDownloads {
+            download.cancel { _ in }
+            Downloads.discard(downloads.removeValue(forKey: id))
+        }
+        activeDownloads.removeAll()
     }
 
     @objc func pullToRefresh(_ control: UIRefreshControl) {
@@ -544,13 +554,13 @@ final class PanelWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, W
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
-        if !response.canShowMIMEType { return .download }
-        if let http = response.response as? HTTPURLResponse,
-           let disposition = http.value(forHTTPHeaderField: "Content-Disposition")?.lowercased(),
-           disposition.hasPrefix("attachment") {
-            return .download
-        }
-        return .allow
+        let isAttachment = (response.response as? HTTPURLResponse)?
+            .value(forHTTPHeaderField: "Content-Disposition")?
+            .trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("attachment") == true
+        guard !response.canShowMIMEType || isAttachment else { return .allow }
+        // 只接面板自己的下载。嵌在页面里的第三方框不许借机弹出分享面板
+        guard response.isForMainFrame || isPanel(response.response.url) else { return .cancel }
+        return .download
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -660,11 +670,20 @@ final class PanelWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, W
     // MARK: 下载（备份、日志导出这类）
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-        download.delegate = self
+        track(download)
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        track(download)
+    }
+
+    private func track(_ download: WKDownload) {
         download.delegate = self
+        guard !isDetached else {
+            download.cancel { _ in }
+            return
+        }
+        activeDownloads[ObjectIdentifier(download)] = download
     }
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
@@ -676,13 +695,20 @@ final class PanelWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, W
     }
 
     func downloadDidFinish(_ download: WKDownload) {
+        activeDownloads.removeValue(forKey: ObjectIdentifier(download))
         guard let url = downloads.removeValue(forKey: ObjectIdentifier(download)) else { return }
+        guard !isDetached else {
+            Downloads.discard(url)
+            return
+        }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         state.sharing = SharedItems(items: [url], file: url)
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        activeDownloads.removeValue(forKey: ObjectIdentifier(download))
         Downloads.discard(downloads.removeValue(forKey: ObjectIdentifier(download)))
+        guard !isDetached else { return }
         // 页面本身还好好的，不盖成出错页，顶上提示一下
         state.hint = WebHint(symbol: "arrow.down.circle", message: "下载失败：\(error.localizedDescription)")
     }
