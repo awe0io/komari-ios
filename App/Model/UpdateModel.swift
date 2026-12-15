@@ -66,6 +66,11 @@ final class UpdateModel {
                 state = .upToDate
             }
             defaults.set(available.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.availableKey)
+        } catch is CancellationError {
+            // 页面退出、任务被取消不算检查失败
+            state = .idle
+        } catch let error as URLError where error.code == .cancelled {
+            state = .idle
         } catch {
             state = .failed
         }
