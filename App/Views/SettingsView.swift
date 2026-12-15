@@ -93,7 +93,6 @@ struct SettingsView: View {
                 InstanceEditorView(mode: .edit(id), allowsDelete: true)
                     .secondaryPage()
             }
-            .tabBar(hiddenWhen: editing != nil)
             .sheet(isPresented: $adding) {
                 NavigationStack {
                     InstanceEditorView(mode: .add)

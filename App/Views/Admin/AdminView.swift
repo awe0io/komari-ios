@@ -20,6 +20,19 @@ struct AdminView: View {
                 .navigationTitle("后台")
                 .toolbarTitleDisplayMode(.inlineLarge)
                 .panelSwitcher()
+                .toolbar {
+                    // 添加服务器是次要操作，放右上角的“+”，不占整行
+                    if admin != nil {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button {
+                                addingServer = true
+                            } label: {
+                                Image(systemName: "plus")
+                            }
+                            .accessibilityLabel("添加服务器")
+                        }
+                    }
+                }
                 .navigationDestination(for: AdminRoute.self) { route in
                     Group {
                         if let admin {
@@ -52,7 +65,6 @@ struct AdminView: View {
                     }
                     .secondaryPage()
                 }
-                .tabBar(hiddenWhen: !path.isEmpty)
         }
         .pluginApproval(admin?.system)
         // 改了地址、登录方式或密钥，管理数据会换成新的一份；跟着它重新加载，不能只看面板 ID
@@ -161,16 +173,6 @@ struct AdminView: View {
                 Text("面板")
             } footer: {
                 Text("App 里没有的功能，在网页后台里用，已经登录好了。")
-            }
-
-            Section {
-                Button {
-                    addingServer = true
-                } label: {
-                    Label("添加服务器", systemImage: "plus")
-                }
-            } footer: {
-                Text("添加后会给出一行安装命令，在服务器上运行就能接入。")
             }
         }
         .listStyle(.insetGrouped)

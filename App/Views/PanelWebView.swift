@@ -175,6 +175,8 @@ struct PanelWebView: View {
         .navigationTitle(state.title.isEmpty ? link.title : state.title)
         .navigationBarTitleDisplayMode(.inline)
         .modifier(WebToolbar(state: state))
+        // 例外：底部有自己的工具栏，底栏要真的收起来（透明的底栏还占着位置，工具栏会浮在半空）
+        .toolbar(.hidden, for: .tabBar)
         .sheet(item: $state.sharing) { shared in
             ActivitySheet(items: shared.items)
                 // 下载的文件分享完就删，别留在手机上

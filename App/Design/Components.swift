@@ -257,7 +257,8 @@ struct GlassCluster<Content: View>: View {
     }
 }
 
-/// 主要按钮：胶囊、最小高 50，等待时就地转圈。
+/// 主要按钮（Sheet、表单里唯一的那个提交按钮）：不做整宽，居中的胶囊，宽约 220、高 44；
+/// iOS 26 上是带强调色的液态玻璃，低版本是实色胶囊。等待时就地转圈。
 struct PrimaryButtonStyle: ButtonStyle {
     var isWorking = false
     @Environment(\.isEnabled) private var isEnabled
@@ -269,9 +270,29 @@ struct PrimaryButtonStyle: ButtonStyle {
         }
         .font(.system(size: 17, weight: .semibold))
         .foregroundStyle(.white)
-        .frame(maxWidth: .infinity, minHeight: 50)
-        .background(Palette.accent.opacity(isEnabled ? 1 : 0.4), in: Capsule())
+        .lineLimit(1)
+        .padding(.horizontal, 24)
+        .frame(minWidth: 220, minHeight: 44)
+        .modifier(PrimaryCapsule(enabled: isEnabled))
         .opacity(configuration.isPressed ? 0.8 : 1)
         .motion(Motion.quick, value: configuration.isPressed)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+private struct PrimaryCapsule: ViewModifier {
+    var enabled: Bool
+
+    func body(content: Content) -> some View {
+        let tint = Palette.accent.opacity(enabled ? 1 : 0.4)
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.tint(tint).interactive(enabled), in: Capsule())
+        } else {
+            content.background(tint, in: Capsule())
+        }
+        #else
+        content.background(tint, in: Capsule())
+        #endif
     }
 }
