@@ -16,6 +16,11 @@ struct AccountView: View {
     @State private var savingName = false
     @State private var toast: String?
     @State private var savedName = 0
+    @State private var askingNameCode = false
+    @State private var nameCode = ""
+
+    /// 能不能改账号：用没关联账号的 API Key 登录时，面板返回的 uuid 是空字符串。
+    private var canEditAccount: Bool { system.me?.uuid?.isEmpty == false }
 
     var body: some View {
         List {
@@ -31,16 +36,16 @@ struct AccountView: View {
                     newName = system.me?.username ?? ""
                     editingName = true
                 }
-                .disabled(system.me?.uuid == nil || savingName)
+                .disabled(!canEditAccount || savingName)
                 NavigationLink("修改密码") {
                     ChangePasswordView(admin: admin)
                         .secondaryPage()
                 }
-                .disabled(system.me?.uuid == nil)
+                .disabled(!canEditAccount)
             } footer: {
                 if let error = system.meError {
                     Text(AdminModel.message(error))
-                } else if system.me != nil, system.me?.uuid == nil {
+                } else if system.me != nil, !canEditAccount {
                     Text("用 API Key 登录时不能改账号密码。")
                 } else {
                     Text("改密码后，所有登录过面板的设备都要重新登录。")
@@ -65,6 +70,19 @@ struct AccountView: View {
             Button("修改") { Task { await saveName() } }
             Button("取消", role: .cancel) {}
         }
+        .alert("两步验证", isPresented: $askingNameCode) {
+            TextField("6 位验证码", text: $nameCode)
+                .keyboardType(.numberPad)
+                .textContentType(.oneTimeCode)
+            Button("修改") {
+                let code = nameCode.trimmingCharacters(in: .whitespaces)
+                nameCode = ""
+                Task { await saveName(code: code) }
+            }
+            Button("取消", role: .cancel) { nameCode = "" }
+        } message: {
+            Text("账号开了两步验证，改用户名要输入验证码。")
+        }
         .sensoryFeedback(.success, trigger: savedName)
         .overlay(alignment: .top) {
             if let toast {
@@ -75,7 +93,7 @@ struct AccountView: View {
         .onAppear { if admin.isDemo { LaunchOptions.signalReady() } }
     }
 
-    private func saveName() async {
+    private func saveName(code: String? = nil) async {
         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard name != system.me?.username else { return }
         guard name.count >= 3 else {
@@ -84,7 +102,7 @@ struct AccountView: View {
         }
         savingName = true
         defer { savingName = false }
-        switch await system.updateAccount(username: name) {
+        switch await system.updateAccount(username: name, code: code?.isEmpty == false ? code : nil) {
         case .done:
             savedName += 1
             // 用账号密码登录的，本机保存的用户名也跟着改，下次自动登录才不会失败
@@ -94,7 +112,8 @@ struct AccountView: View {
                 app.update(instance)
             }
         case .needsCode:
-            toast = "要先输入两步验证码"
+            if code != nil { toast = "验证码不对，再试一次。" }
+            askingNameCode = true
         case .failed(let message):
             toast = "没能修改用户名：\(message)"
         }
@@ -147,6 +166,8 @@ struct ChangePasswordView: View {
                 Text(problem ?? "至少 6 个字符。")
                     .foregroundStyle(problem == nil ? Palette.secondary : Palette.dangerText)
             }
+            // 提交期间锁住输入：请求回来后存进钥匙串的必须是发出去的那个密码
+            .disabled(isSaving)
 
             if showsCode {
                 Section {
@@ -157,6 +178,7 @@ struct ChangePasswordView: View {
                 } header: {
                     Text("两步验证")
                 }
+                .disabled(isSaving)
             }
 
             Section {
@@ -190,6 +212,8 @@ struct ChangePasswordView: View {
 
     private var footer: String {
         switch admin.dashboard.instance.auth {
+        case .password where system.me?.hasTwoFactor == true:
+            "所有设备都会退出登录。账号开了两步验证，这台手机不能自动重新登录，改完要在“设置”里编辑这个面板，用新密码和验证码登录。"
         case .password: "所有设备都会退出登录。这台手机会用新密码自动重新登录。"
         case .app: "所有设备都会退出登录，包括这台手机的扫码绑定；改完要在网页后台重新扫码。"
         case .apiKey: "所有设备都会退出登录。API Key 不受影响。"
@@ -202,19 +226,28 @@ struct ChangePasswordView: View {
 
     private func save() async {
         focus = nil
+        // 一次性取下要提交的内容：存进钥匙串的必须是发出去的这个
+        let newPassword = password
+        let submittedCode = showsCode ? code : nil
+        let instance = admin.dashboard.instance
         isSaving = true
         defer { isSaving = false }
-        switch await system.updateAccount(password: password, code: showsCode ? code : nil) {
+        switch await system.updateAccount(password: newPassword, code: submittedCode) {
         case .done:
-            let instance = admin.dashboard.instance
-            // 内嵌网页后台里还是旧会话的 Cookie，已经失效了
-            PanelWebSession.forget(instance.id)
+            // 等待期间面板换了地址或登录方式：别把密码写给已经不是它的面板
+            let current = admin.dashboard.instance
+            guard current.id == instance.id, current.url == instance.url, current.auth == instance.auth else {
+                finished = "密码已经改好。面板设置在这期间变了，这台手机请重新登录。"
+                return
+            }
             switch instance.auth {
             case .password:
                 // 换上新密码，旧会话已经失效，下次请求时自动重新登录
-                instance.setSecret(password, .password)
+                instance.setSecret(newPassword, .password)
                 instance.setSecret(nil, .session)
-                finished = "其他设备都要用新密码重新登录。"
+                finished = system.me?.hasTwoFactor == true
+                    ? "账号开了两步验证，这台手机要在“设置”里编辑这个面板，用新密码和验证码重新登录。"
+                    : "其他设备都要用新密码重新登录。"
             case .app:
                 // 绑定的会话也失效了：丢掉它，首页下一轮就会提示重新扫码
                 instance.setSecret(nil, .session)
@@ -222,6 +255,11 @@ struct ChangePasswordView: View {
             case .apiKey:
                 finished = "其他设备都要用新密码重新登录。"
             }
+            // 旧会话全失效了：首页数据重新拉，登录设备列表刷新，内嵌网页的旧 Cookie 也丢掉。
+            // 不换掉整个后台模型，这一页还在它的导航里
+            admin.dashboard.credentialsChanged()
+            PanelWebSession.forget(instance.id)
+            Task { await admin.panel.loadSessions() }
         case .needsCode:
             withMotion { needsCode = true }
             focus = .code
