@@ -88,7 +88,23 @@ expect "$pair" .ok true
 expect "$pair" .sitename "CI 面板"
 code=$(echo "$pair" | jq -r .code)
 [ ${#code} -ge 30 ] || fail "绑定码太短：$code"
-expect "$(curl -sS -b "$JAR" "$BASE/api/komari-app/pair?code=$code")" .status pending
+id=$(echo "$pair" | jq -r .id)
+[ ${#id} -ge 20 ] || fail "轮询 ID 太短：$id"
+expect "$(curl -sS -b "$JAR" "$BASE/api/komari-app/pair?id=$id")" .status pending
+# 轮询只认 ID：拿绑定码当 ID 查不到
+expect "$(curl -sS -b "$JAR" "$BASE/api/komari-app/pair?id=$code")" .status expired
+
+step "换一个：旧码作废"
+old=$(curl -sS -b "$JAR" -X POST "$BASE/api/komari-app/pair")
+old_code=$(echo "$old" | jq -r .code)
+old_id=$(echo "$old" | jq -r .id)
+new=$(curl -sS -b "$JAR" -X POST "$BASE/api/komari-app/pair" -d "{\"replace\":\"$old_id\"}")
+expect "$new" .ok true
+expect "$(curl -sS -b "$JAR" "$BASE/api/komari-app/pair?id=$old_id")" .status expired
+expect "$(curl -sS -X POST "$BASE/api/komari-app/claim" -d "{\"code\":\"$old_code\",\"device\":\"x\"}")" .code invalid_code
+new_id=$(echo "$new" | jq -r .id)
+expect "$(curl -sS -b "$JAR" -X POST "$BASE/api/komari-app/pair/cancel" -d "{\"id\":\"$new_id\"}")" .ok true
+expect "$(curl -sS -b "$JAR" "$BASE/api/komari-app/pair?id=$new_id")" .status expired
 
 step "错误的绑定码"
 wrong=$(curl -sS -X POST "$BASE/api/komari-app/claim" -d '{"code":"nope","device":"x"}')
@@ -111,7 +127,7 @@ clients=$(rpc admin:listClients '{}' -H "Cookie: session_token=$token")
 step "同一个码不能再用"
 again=$(curl -sS -X POST "$BASE/api/komari-app/claim" -d "{\"code\":\"$code\",\"device\":\"另一台\"}")
 expect "$again" .code already_claimed
-status_after=$(curl -sS -b "$JAR" "$BASE/api/komari-app/pair?code=$code")
+status_after=$(curl -sS -b "$JAR" "$BASE/api/komari-app/pair?id=$id")
 expect "$status_after" .status claimed
 expect "$status_after" .device "CI iPhone"
 
