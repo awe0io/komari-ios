@@ -300,12 +300,17 @@ public extension KomariClient {
                 json: .object(["upload_id": .string(uploadID)])
             )
         } catch {
-            // 失败或取消了，告诉面板放弃这次上传，不留半截文件
-            _ = try? await restSend(
-                RestStatus.self, path: endpointPath,
-                query: [URLQueryItem(name: "operation", value: "cancel")],
-                json: .object(["upload_id": .string(uploadID)])
-            )
+            // 失败或取消了，告诉面板放弃这次上传，不留半截文件。
+            // 取消时当前任务已经是取消状态，在这里直接发请求会立刻抛 CancellationError、根本发不出去，
+            // 所以放到不继承取消状态的独立任务里发，不等它
+            let client = self
+            Task.detached {
+                _ = try? await client.restSend(
+                    RestStatus.self, path: endpointPath,
+                    query: [URLQueryItem(name: "operation", value: "cancel")],
+                    json: .object(["upload_id": .string(uploadID)])
+                )
+            }
             throw error
         }
     }
@@ -346,6 +351,11 @@ public extension KomariClient {
 // MARK: - 传输
 
 extension KomariClient {
+    /// 上传下载用的会话：用默认会话的客户端换成超时更长的传输会话；测试传进来的会话照用。
+    var transferURLSession: URLSession {
+        session === Self.sharedSession ? Self.transferSession : session
+    }
+
     /// 发 JSON，解出面板返回的 data。
     func restSend<T: Decodable>(_ type: T.Type, path: String, query: [URLQueryItem] = [],
                                 method: String = "POST", json: JSONValue) async throws -> T {
@@ -372,7 +382,7 @@ extension KomariClient {
     /// 用传输会话发请求，错误统一成 `KomariError`。
     func transfer(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         do {
-            let (data, response) = try await Self.transferSession.data(for: request)
+            let (data, response) = try await transferURLSession.data(for: request)
             guard let http = response as? HTTPURLResponse else {
                 throw KomariError.transport("服务器的响应无法识别")
             }
@@ -397,10 +407,10 @@ extension KomariClient {
         let http: HTTPURLResponse
         do {
             #if canImport(FoundationNetworking)
-            let (location, response) = try await Self.transferSession.download(for: request)
+            let (location, response) = try await transferURLSession.download(for: request)
             #else
             let delegate = progress.map(ReceivedBytesObserver.init)
-            let (location, response) = try await Self.transferSession.download(for: request, delegate: delegate)
+            let (location, response) = try await transferURLSession.download(for: request, delegate: delegate)
             #endif
             guard let response = response as? HTTPURLResponse else {
                 throw KomariError.transport("服务器的响应无法识别")
@@ -418,12 +428,30 @@ extension KomariClient {
             throw KomariError.transport("下载失败：\(error.localizedDescription)")
         }
         guard (200..<300).contains(http.statusCode) else {
-            let data = (try? Data(contentsOf: temporary)) ?? Data()
+            // 出错时的响应体只用来读错误信息：最多读 64 KB，读完就删
+            let data = (try? FileHandle(forReadingFrom: temporary)).flatMap { handle in
+                defer { try? handle.close() }
+                return try? handle.read(upToCount: 64 * 1024)
+            } ?? Data()
+            try? FileManager.default.removeItem(at: temporary)
             throw errorFromBody(status: http.statusCode, data: data)
         }
         let name = Self.filename(fromDisposition: http.value(forHTTPHeaderField: "Content-Disposition")) ?? fallbackName
-        let destination = try Downloads.destination(for: name, fallback: fallbackName)
-        try FileManager.default.moveItem(at: temporary, to: destination)
+        let destination: URL
+        do {
+            destination = try Downloads.destination(for: name, fallback: fallbackName)
+        } catch {
+            try? FileManager.default.removeItem(at: temporary)
+            throw error
+        }
+        do {
+            try FileManager.default.moveItem(at: temporary, to: destination)
+        } catch {
+            // 连同刚建的空文件夹一起删
+            try? FileManager.default.removeItem(at: temporary)
+            Downloads.discard(destination)
+            throw error
+        }
         return destination
     }
 

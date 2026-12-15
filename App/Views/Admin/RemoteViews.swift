@@ -272,6 +272,8 @@ struct FileBrowserView: View {
     @State private var download = TransferProgress()
     @State private var downloading: Task<Void, Never>?
     @State private var confirmingDownload: RemoteFile?
+    /// 页面还在不在：下载中离开了，下完的文件不能再交给一个看不见的预览（远程文件可能是私钥、配置）
+    @State private var isVisible = false
 
     private var title: String { name(of: path) }
 
@@ -316,6 +318,11 @@ struct FileBrowserView: View {
         }
         .task { await load() }
         .refreshable { await load() }
+        .onAppear { isVisible = true }
+        .onDisappear {
+            isVisible = false
+            downloading?.cancel()
+        }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { result in
             if case .success(let url) = result {
                 Task { await uploadFile(url) }
@@ -532,7 +539,7 @@ struct FileBrowserView: View {
                     if let current = progress.value, fraction > current { progress.value = fraction }
                 }
             }
-            if Task.isCancelled {
+            guard !Task.isCancelled, isVisible else {
                 Downloads.discard(url)
                 return
             }
@@ -544,9 +551,17 @@ struct FileBrowserView: View {
         }
     }
 
+    /// 新建、重命名时能用的名字：不能是 `.`、`..`，不能带斜杠、反斜杠（会跑到别的目录去）。
+    static func isValidName(_ name: String) -> Bool {
+        !name.isEmpty && name != "." && name != ".." && !name.contains("/") && !name.contains("\\")
+    }
+
     private func makeFolder() async {
         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, !name.contains("/") else { return }
+        guard Self.isValidName(name) else {
+            if !name.isEmpty { toast = "名称不能是 . 或 ..，也不能带 / 和 \\。" }
+            return
+        }
         do {
             if !admin.isDemo {
                 try await admin.dashboard.authorizedClient().makeDirectory(uuid, path: RemoteFile.join(path, name))
@@ -559,7 +574,11 @@ struct FileBrowserView: View {
 
     private func rename(_ file: RemoteFile) async {
         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, !name.contains("/"), name != file.name else { return }
+        guard name != file.name else { return }
+        guard Self.isValidName(name) else {
+            if !name.isEmpty { toast = "名称不能是 . 或 ..，也不能带 / 和 \\。" }
+            return
+        }
         let destination = RemoteFile.join(RemoteFile.parent(of: file.path), name)
         do {
             if !admin.isDemo {
