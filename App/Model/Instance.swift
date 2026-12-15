@@ -77,10 +77,17 @@ extension Instance {
         Keychain.set(value, for: Self.account(id, kind))
     }
 
-    /// 一次写入几项，有一项没写进去就抛错。
+    /// 一次写入几项，有一项没写进去就把已写的改回原样再抛错：
+    /// 不能留下一半新面板、一半旧面板的凭据（换地址时旧配置会带着新面板的凭据去请求旧地址）。
     func storeSecrets(_ secrets: [SecretKind: String]) throws {
-        for (kind, value) in secrets where !setSecret(value, kind) {
-            throw KeychainWriteError()
+        let previous = Dictionary(uniqueKeysWithValues: secrets.keys.map { ($0, secret($0)) })
+        var written: [SecretKind] = []
+        for (kind, value) in secrets {
+            guard setSecret(value, kind) else {
+                for done in written { setSecret(previous[done] ?? nil, done) }
+                throw KeychainWriteError()
+            }
+            written.append(kind)
         }
     }
 
