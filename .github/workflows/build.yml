@@ -2,14 +2,15 @@ name: Build
 
 # 借鉴 T3 Code（用户要求）：
 # - PR 上编译 + KomariKit 测试，只占一台 mac。
-# - PR 加标签“🚀 预览包”再打一个未签名 IPA，发成预发布 pr-<编号>，链接贴在 PR 评论里；PR 关掉时 preview-cleanup.yml 删掉。
+# - 合集预览包：打了标签“🚀 预览包”的 PR 合在一起试。preview-batch.yml 把它们都合到 main 上、推到分支 preview-batch，
+#   在那个分支上带 preview_batch 跑这个工作流，打一个未签名 IPA，发成预发布 preview，正文是每个 PR 要试什么（scripts/preview-batch.sh）。
 # - 攒着发版：合并不打包。每天日本时间 21:00 定时跑，main 上自上一个正式版以来有 App 改动才打包发 Release；
 #   要马上发：gh workflow run build.yml --ref main
 # - 截图只手动跑：gh workflow run build.yml --ref <分支> -f screenshots=true [-f shots="35 36 37"]
 # 先在 Linux 上跑 Plan 决定这轮干什么，没事可做就不排 mac 的队。改文档不触发。
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened]
     paths-ignore: ["**.md"]
   schedule:
     - cron: "0 12 * * *"
@@ -31,11 +32,14 @@ on:
         description: 截图时额外诊断详情页（分时截图、调用栈、日志）
         type: boolean
         default: false
+      preview_batch:
+        description: 合集预览包（preview-batch.yml 在分支 preview-batch 上开的）
+        type: boolean
+        default: false
 
 concurrency:
-  # PR 上加别的标签什么也不跑，单独一组，免得把正在跑的那轮取消掉。
-  group: build-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != '🚀 预览包' && format('-{0}', github.run_id) || '' }}
-  # 同一分支新推送取消旧的那轮；main 上一轮接一轮（每轮都可能发版）。
+  group: build-${{ github.ref }}
+  # 同一分支新推送取消旧的那轮（preview-batch 也是：新的一包顶掉在打的）；main 上一轮接一轮（每轮都可能发版）。
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
@@ -44,7 +48,6 @@ permissions:
 jobs:
   plan:
     name: Plan
-    if: github.event.action != 'labeled' || github.event.label.name == '🚀 预览包'
     runs-on: ubuntu-latest
     outputs:
       build: ${{ steps.plan.outputs.build }}
@@ -63,14 +66,15 @@ jobs:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
           SCREENSHOTS: ${{ inputs.screenshots && 'true' || 'false' }}
-          # 不是 fork 来的：fork 的令牌发不了预发布
-          PREVIEW: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, '🚀 预览包') }}
+          PREVIEW_BATCH: ${{ inputs.preview_batch && 'true' || 'false' }}
         run: |
           set -euo pipefail
           build=false ipa=false release=false preview=false screenshots=false
           if [ "$EVENT" = pull_request ]; then
             build=true
-            if [ "$PREVIEW" = true ]; then ipa=true preview=true; fi
+          elif [ "$PREVIEW_BATCH" = true ] && [ "$REF" = refs/heads/preview-batch ]; then
+            # 合集预览包：只打 IPA（各 PR 自己那轮已经编译测试过）
+            build=true ipa=true preview=true
           elif [ "$EVENT" = workflow_dispatch ] && [ "$SCREENSHOTS" = true ]; then
             build=true screenshots=true
           elif [ "$REF" != refs/heads/main ]; then
@@ -179,7 +183,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build-sim.log | xcbeautify --renderer github-actions
 
       - name: 打包未签名的 IPA
-        # 打包要十几分钟：只在发版和 PR 预览包时打
+        # 打包要十几分钟：只在发版和合集预览包时打
         if: needs.plan.outputs.ipa == 'true'
         run: |
           set -o pipefail
@@ -257,7 +261,7 @@ jobs:
   kit-tests:
     name: KomariKit 单元测试（Linux）
     needs: plan
-    if: needs.plan.outputs.build == 'true'
+    if: needs.plan.outputs.build == 'true' && needs.plan.outputs.preview != 'true'
     # KomariKit 只用 Foundation，Linux 上就能测：不用排 mac 的队，和上面同时跑，PR 上也跑
     runs-on: ubuntu-latest
     container: swift:6.2
@@ -285,60 +289,24 @@ jobs:
     if: needs.plan.outputs.preview == 'true'
     needs: [plan, build]
     runs-on: ubuntu-latest
-    # 和 preview-cleanup.yml 共用：发预览包和删预览包轮流来，后来的那个看得到先来的做了什么
+    # 一次发一个；preview-batch.sh 只在分支还指着这次构建时才发
     concurrency:
-      group: preview-${{ github.event.pull_request.number }}
+      group: preview-batch-publish
       cancel-in-progress: false
     permissions:
       contents: write
       pull-requests: write
     env:
       GH_TOKEN: ${{ github.token }}
-      PR: ${{ github.event.pull_request.number }}
-      SHA: ${{ github.event.pull_request.head.sha }}
       VERSION: ${{ needs.build.outputs.version }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/preview-batch.sh
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         with:
           name: Komari-unsigned-ipa
           path: preview
-      - name: 发预发布
-        run: |
-          set -euo pipefail
-          # 构建期间 PR 关掉了：清理已经跑过或在等这一步，现在发的会留下来没人删
-          if [ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .state)" != open ]; then
-            echo "PR #$PR 已关闭，不发预览包"
-            echo "closed=true" >> "$GITHUB_ENV"
-            exit 0
-          fi
-          ipa="preview/Komari-pr$PR-${SHA:0:7}-unsigned.ipa"
-          mv preview/Komari-unsigned.ipa "$ipa"
-          tag="pr-$PR"
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
-          fi
-          gh release create "$tag" "$ipa" \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$SHA" \
-            --title "PR #$PR 预览包" \
-            --notes "#$PR 在 ${SHA:0:7} 上的预览包，版本号按下一版 $VERSION 写。不是正式版：合并后等晚上的发版。PR 关掉时这个预览包会删掉。" \
-            --prerelease \
-            --latest=false
-          url=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[0].url')
-          echo "url=$url" >> "$GITHUB_ENV"
-      - name: 链接贴到 PR
-        if: env.closed != 'true'
-        run: |
-          set -euo pipefail
-          marker='<!-- preview-build -->'
-          body="$marker
-          📱 **预览包**（${SHA:0:7}）：$url
-
-          用 AltStore / SideStore 装上试；再推提交会换成新的。"
-          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
-            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n 1)
-          if [ -n "$id" ]; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" >/dev/null
-          else
-            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" >/dev/null
-          fi
+      - name: 发合集预览包
+        run: scripts/preview-batch.sh publish preview/Komari-unsigned.ipa "$VERSION"
