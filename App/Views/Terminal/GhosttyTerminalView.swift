@@ -226,7 +226,10 @@ final class GhosttyTerminalView: UIView, UITextFieldDelegate, UIEditMenuInteract
 
     // 按住删除时，前面没字了键盘就不再连删，所以输入框里一直垫一个零宽字符；删掉它就发 DEL 再补回来
     fileprivate static let inputSentinel = "\u{200B}"
-    private static let fontSize: CGFloat = 13
+    /// 字号：双指捏合调整，记在本机，下次打开终端还是这个大小
+    private static let fontSizeKey = "terminalFontSize"
+    private static let defaultFontSize: CGFloat = 13
+    private static let fontSizeRange: ClosedRange<CGFloat> = 9...24
     private static let foreground = "#E6E6E6"
     private static let background = "#000000"
 
@@ -236,6 +239,12 @@ final class GhosttyTerminalView: UIView, UITextFieldDelegate, UIEditMenuInteract
     private let tapGesture = UITapGestureRecognizer()
     private let panGesture = UIPanGestureRecognizer()
     private let menuGesture = UILongPressGestureRecognizer()
+    private let pinchGesture = UIPinchGestureRecognizer()
+    private var fontSize: CGFloat = {
+        let saved = CGFloat(UserDefaults.standard.double(forKey: GhosttyTerminalView.fontSizeKey))
+        return saved > 0 ? min(max(saved, fontSizeRange.lowerBound), fontSizeRange.upperBound) : defaultFontSize
+    }()
+    private var pinchStartSize: CGFloat = 0
     private lazy var menuInteraction = UIEditMenuInteraction(delegate: self)
 
     private var lastSize = CGSize.zero
@@ -251,7 +260,7 @@ final class GhosttyTerminalView: UIView, UITextFieldDelegate, UIEditMenuInteract
         didSet { keyBar.setControl(controlLatched) }
     }
 
-    private var font: UIFont { .monospacedSystemFont(ofSize: Self.fontSize, weight: .regular) }
+    private var font: UIFont { .monospacedSystemFont(ofSize: fontSize, weight: .regular) }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -305,10 +314,12 @@ final class GhosttyTerminalView: UIView, UITextFieldDelegate, UIEditMenuInteract
         panGesture.maximumNumberOfTouches = 1
         panGesture.cancelsTouchesInView = false
         menuGesture.addTarget(self, action: #selector(handleLongPress(_:)))
+        pinchGesture.addTarget(self, action: #selector(handlePinch(_:)))
         tapGesture.require(toFail: menuGesture)
         viewport.addGestureRecognizer(tapGesture)
         viewport.addGestureRecognizer(panGesture)
         viewport.addGestureRecognizer(menuGesture)
+        viewport.addGestureRecognizer(pinchGesture)
         viewport.addInteraction(menuInteraction)
 
         addSubview(viewport)
@@ -509,7 +520,7 @@ final class GhosttyTerminalView: UIView, UITextFieldDelegate, UIEditMenuInteract
         case .began:
             pendingScroll = 0
         case .changed:
-            let step = max(Self.fontSize * 1.15, 18)
+            let step = max(fontSize * 1.15, 18)
             let total = pendingScroll + gesture.translation(in: viewport).y
             let rows = Int(total / step)
             pendingScroll = total - CGFloat(rows) * step
@@ -520,6 +531,25 @@ final class GhosttyTerminalView: UIView, UITextFieldDelegate, UIEditMenuInteract
             pendingScroll = 0
         }
         gesture.setTranslation(.zero, in: viewport)
+    }
+
+    /// 双指捏合调字号：按整数点数一档一档变，每变一档重排一次行列；松手记住。
+    @objc private func handlePinch(_ gesture: UIPinchGestureRecognizer) {
+        switch gesture.state {
+        case .began:
+            pinchStartSize = fontSize
+        case .changed:
+            let target = (pinchStartSize * gesture.scale).rounded()
+            let size = min(max(target, Self.fontSizeRange.lowerBound), Self.fontSizeRange.upperBound)
+            guard size != fontSize else { return }
+            fontSize = size
+            UISelectionFeedbackGenerator().selectionChanged()
+            resizeSurface()
+        case .ended:
+            UserDefaults.standard.set(Double(fontSize), forKey: Self.fontSizeKey)
+        default:
+            break
+        }
     }
 
     @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
