@@ -192,7 +192,7 @@ struct TerminalScreen: View {
         }
         guard isActive else { return }
         state = .connecting
-        let api = await admin.dashboard.authorizedClient()
+        let api = await admin.authorizedClient()
         let trimmed = code.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty {
             let me = try? await api.me()
@@ -483,7 +483,7 @@ struct FileBrowserView: View {
             return
         }
         do {
-            files = try await admin.dashboard.authorizedClient().listFiles(uuid, path: path)
+            files = try await admin.authorizedClient().listFiles(uuid, path: path)
             error = nil
         } catch is CancellationError {
             return
@@ -531,7 +531,7 @@ struct FileBrowserView: View {
         }
         do {
             let size = max(file.size, 1)
-            let url = try await admin.dashboard.authorizedClient().downloadFile(uuid, path: file.path) { received in
+            let url = try await admin.authorizedClient().downloadFile(uuid, path: file.path) { received in
                 guard large else { return }
                 let fraction = min(Double(received) / Double(size), 1)
                 // 回报来自网络线程，可能乱序到达：只往前走
@@ -564,7 +564,7 @@ struct FileBrowserView: View {
         }
         do {
             if !admin.isDemo {
-                try await admin.dashboard.authorizedClient().makeDirectory(uuid, path: RemoteFile.join(path, name))
+                try await admin.authorizedClient().makeDirectory(uuid, path: RemoteFile.join(path, name))
             }
             await load()
         } catch {
@@ -582,7 +582,7 @@ struct FileBrowserView: View {
         let destination = RemoteFile.join(RemoteFile.parent(of: file.path), name)
         do {
             if !admin.isDemo {
-                try await admin.dashboard.authorizedClient().moveFile(uuid, from: file.path, to: destination)
+                try await admin.authorizedClient().moveFile(uuid, from: file.path, to: destination)
             }
             await load()
         } catch {
@@ -594,7 +594,7 @@ struct FileBrowserView: View {
         withMotion { files?.removeAll { $0.path == file.path } }
         do {
             if !admin.isDemo {
-                try await admin.dashboard.authorizedClient().deleteFile(uuid, path: file.path)
+                try await admin.authorizedClient().deleteFile(uuid, path: file.path)
             }
         } catch {
             toast = "没能删除“\(file.name)”：\(AdminModel.message(error))"
@@ -636,7 +636,7 @@ struct FileBrowserView: View {
                     progress.value = Double(step) / 10
                 }
             } else {
-                try await admin.dashboard.authorizedClient().uploadFile(
+                try await admin.authorizedClient().uploadFile(
                     uuid, to: RemoteFile.join(path, picked.lastPathComponent), from: local
                 ) { value in
                     Task { @MainActor in progress.value = value }

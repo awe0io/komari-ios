@@ -26,6 +26,8 @@ final class AdminModel {
     private(set) var pendingTaskRemoval: PingTaskConfig?
 
     let dashboard: DashboardModel
+    /// 创建时连的是哪个面板。面板换了地址或登录方式，这个模型里排队的操作就不再带凭据发出去。
+    let connection: Int
     /// 通知、登录设备、执行命令、日志
     let panel: PanelModel
     /// 站点、插件、数据、流量周期
@@ -44,12 +46,18 @@ final class AdminModel {
 
     init(dashboard: DashboardModel) {
         self.dashboard = dashboard
+        self.connection = dashboard.connection
         self.panel = PanelModel(dashboard: dashboard)
         self.system = SystemModel(dashboard: dashboard)
         if dashboard.isDemo { applyDemo() }
     }
 
     var isDemo: Bool { dashboard.isDemo }
+
+    /// 带登录状态的客户端，只给创建这个模型时的那个面板用。
+    func authorizedClient() async -> KomariClient {
+        await dashboard.authorizedClient(connection: connection)
+    }
 
     func client(_ uuid: String) -> ManagedClient? {
         clients.first { $0.uuid == uuid }
@@ -70,7 +78,7 @@ final class AdminModel {
         guard !isDemo else { return }
         isLoading = true
         defer { isLoading = false }
-        let api = await dashboard.authorizedClient()
+        let api = await dashboard.authorizedClient(connection: connection)
         do {
             async let clientsTask = api.managedClients()
             async let tasksTask = api.pingTasks()
@@ -122,7 +130,7 @@ final class AdminModel {
             clients.append(client)
             return new
         }
-        let api = await dashboard.authorizedClient()
+        let api = await dashboard.authorizedClient(connection: connection)
         let new = try await api.addClient(name: trimmed)
         var added = (try? await api.managedClient(new.uuid)) ?? ManagedClient(uuid: new.uuid, name: trimmed)
         added.token = nil
@@ -149,7 +157,7 @@ final class AdminModel {
             guard !changes.isEmpty else { return true }
             do {
                 if !isDemo {
-                    try await dashboard.authorizedClient().editClient(uuid, changes: changes)
+                    try await dashboard.authorizedClient(connection: connection).editClient(uuid, changes: changes)
                 }
                 apply(settings, to: uuid)
                 refreshDashboard()
@@ -193,7 +201,7 @@ final class AdminModel {
         Task {
             defer { deletingClients.remove(removed.uuid) }
             do {
-                try await dashboard.authorizedClient().removeClient(removed.uuid)
+                try await dashboard.authorizedClient(connection: connection).removeClient(removed.uuid)
                 // 期间的刷新可能把它带回来了
                 clients.removeAll { $0.uuid == removed.uuid }
                 refreshDashboard()
@@ -219,7 +227,7 @@ final class AdminModel {
         Task {
             await enqueue("order") { [self] in
                 do {
-                    try await dashboard.authorizedClient().orderClients(order)
+                    try await dashboard.authorizedClient(connection: connection).orderClients(order)
                     refreshDashboard()
                 } catch {
                     toast = "没能保存顺序：\(Self.message(error))"
@@ -245,14 +253,14 @@ final class AdminModel {
     /// 面板设置了脚本域名时，安装命令用它连接面板。
     func prepareInstallCommand() async {
         guard !isDemo, !hasScriptDomain else { return }
-        scriptDomain = try? await dashboard.authorizedClient().scriptDomain()
+        scriptDomain = try? await dashboard.authorizedClient(connection: connection).scriptDomain()
         hasScriptDomain = true
     }
 
     private func token(for uuid: String) async throws -> String {
         if isDemo { return "demo-token" }
         await prepareInstallCommand()
-        return try await dashboard.authorizedClient().clientToken(uuid)
+        return try await dashboard.authorizedClient(connection: connection).clientToken(uuid)
     }
 
     private func apply(_ settings: ClientSettings, to uuid: String) {
@@ -296,7 +304,7 @@ final class AdminModel {
                 // 后面又改过：交给最新那一次提交
                 guard notifications[config.client] == config else { return }
                 do {
-                    try await dashboard.authorizedClient().setOfflineNotification(config)
+                    try await dashboard.authorizedClient(connection: connection).setOfflineNotification(config)
                     confirmedNotifications[config.client] = config
                 } catch {
                     if notifications[config.client] == config {
@@ -316,7 +324,7 @@ final class AdminModel {
         if isDemo {
             task.id = (pingTasks.map(\.id).max() ?? 0) + 1
         } else {
-            task.id = try await dashboard.authorizedClient().addPingTask(task)
+            task.id = try await dashboard.authorizedClient(connection: connection).addPingTask(task)
         }
         pingTasks.append(task)
         refreshDashboard()
@@ -339,7 +347,7 @@ final class AdminModel {
             guard task != current else { return true }
             do {
                 if !isDemo {
-                    try await dashboard.authorizedClient().editPingTask(task)
+                    try await dashboard.authorizedClient(connection: connection).editPingTask(task)
                 }
                 if let index = pingTasks.firstIndex(where: { $0.id == task.id }) {
                     pingTasks[index] = task
@@ -384,7 +392,7 @@ final class AdminModel {
         Task {
             defer { deletingTasks.remove(removed.id) }
             do {
-                try await dashboard.authorizedClient().deletePingTasks([removed.id])
+                try await dashboard.authorizedClient(connection: connection).deletePingTasks([removed.id])
                 pingTasks.removeAll { $0.id == removed.id }
                 refreshDashboard()
             } catch {

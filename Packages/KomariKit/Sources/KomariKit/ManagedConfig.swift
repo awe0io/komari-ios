@@ -365,6 +365,37 @@ public enum PanelWeb {
             && (explicit ?? defaultPort(scheme)) == (panel.port ?? defaultPort(panelScheme))
     }
 
+    /// WebKit 内容规则（JSON）：拦下发往面板这台主机的所有请求，再放行面板自己的协议和端口。
+    /// Cookie 不分端口，同主机别的端口上的服务能收到面板的会话 Cookie；页面和框在导航策略里拦，
+    /// 图片、脚本、fetch 这些子资源只能用内容规则拦。WebKit 的规则正则不支持“|”和“{n}”，所以拆成几条。
+    public static func sameHostBlockingRules(_ panel: URL) -> String? {
+        guard let scheme = panel.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let rawHost = panel.host, !rawHost.isEmpty else { return nil }
+        var host = bare(rawHost)
+        if host.contains(":") { host = "[\(host)]" }
+        let escapedHost = escapeRegex(host)
+        let socket = scheme == "https" ? "wss" : "ws"
+        let port: String
+        if let explicit = panel.port, explicit != defaultPort(scheme) {
+            port = ":\(explicit)"
+        } else {
+            port = "(:\(defaultPort(scheme)))?"
+        }
+        let rules: [[String: Any]] = [
+            ["trigger": ["url-filter": "^https?://\(escapedHost)[:/]"], "action": ["type": "block"]],
+            ["trigger": ["url-filter": "^wss?://\(escapedHost)[:/]"], "action": ["type": "block"]],
+            ["trigger": ["url-filter": "^\(scheme)://\(escapedHost)\(port)/"], "action": ["type": "ignore-previous-rules"]],
+            ["trigger": ["url-filter": "^\(socket)://\(escapedHost)\(port)/"], "action": ["type": "ignore-previous-rules"]],
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: rules, options: [.sortedKeys]) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private static func escapeRegex(_ text: String) -> String {
+        let special = Set(".[]()*+?^$\\|{}")
+        return String(text.flatMap { special.contains($0) ? ["\\", $0] : [$0] })
+    }
+
     /// 网页里 `location.origin` 的写法：协议://主机[:端口]，默认端口省略，IPv6 加方括号。
     public static func origin(_ panel: URL) -> String {
         let scheme = panel.scheme?.lowercased() ?? "https"

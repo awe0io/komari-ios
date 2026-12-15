@@ -20,15 +20,25 @@ enum Keychain {
         return String(data: data, encoding: .utf8)
     }
 
-    static func set(_ value: String?, for account: String) {
-        guard !isDisabled else { return }
+    /// 写入（nil 或空字符串是删除），返回成没成。
+    /// 已有的条目原地更新，没有才新增：先删后加的话，删掉了却没加上，新旧凭据会一起丢。
+    @discardableResult
+    static func set(_ value: String?, for account: String) -> Bool {
+        guard !isDisabled else { return true }
         let query = baseQuery(account)
-        SecItemDelete(query as CFDictionary)
-        guard let value, !value.isEmpty else { return }
-        var attributes = query
-        attributes[kSecValueData as String] = Data(value.utf8)
-        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(attributes as CFDictionary, nil)
+        guard let value, !value.isEmpty else {
+            let status = SecItemDelete(query as CFDictionary)
+            return status == errSecSuccess || status == errSecItemNotFound
+        }
+        let changes: [String: Any] = [
+            kSecValueData as String: Data(value.utf8),
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        var status = SecItemUpdate(query as CFDictionary, changes as CFDictionary)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(query.merging(changes) { _, new in new } as CFDictionary, nil)
+        }
+        return status == errSecSuccess
     }
 
     private static func baseQuery(_ account: String) -> [String: Any] {

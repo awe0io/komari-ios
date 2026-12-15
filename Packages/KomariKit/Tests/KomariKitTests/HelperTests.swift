@@ -278,3 +278,56 @@ final class ChartThinningTests: XCTestCase {
         XCTAssertEqual(thinPreservingPeaks(points, limit: 360), points)
     }
 }
+
+final class SamePanelTests: XCTestCase {
+    private func same(_ a: String, _ b: String, upgrade: Bool = false) -> Bool {
+        KomariAddress.isSamePanel(URL(string: a)!, URL(string: b)!, allowingUpgrade: upgrade)
+    }
+
+    func testDefaultPortsAndSlashes() {
+        XCTAssertTrue(same("https://Panel.test", "https://panel.test:443/"))
+        XCTAssertTrue(same("http://panel.test:80/mon/", "http://panel.test/mon"))
+        XCTAssertTrue(same("http://[::1]:25774", "http://[::1]:25774/"))
+        XCTAssertFalse(same("https://panel.test", "https://panel.test:8443"))
+        XCTAssertFalse(same("https://panel.test/a", "https://panel.test/b"))
+        XCTAssertFalse(same("https://panel.test", "https://panel.test.evil"))
+    }
+
+    func testUpgradeOnlyWhenAllowed() {
+        XCTAssertFalse(same("http://panel.test", "https://panel.test"))
+        XCTAssertTrue(same("http://panel.test", "https://panel.test", upgrade: true))
+        XCTAssertTrue(same("http://panel.test:8080", "https://panel.test:8080", upgrade: true))
+        XCTAssertFalse(same("https://panel.test", "http://panel.test", upgrade: true))
+        XCTAssertFalse(same("http://panel.test:8080", "https://panel.test", upgrade: true))
+    }
+}
+
+final class SameHostRulesTests: XCTestCase {
+    private func filters(_ panel: String) throws -> [String] {
+        let json = try XCTUnwrap(PanelWeb.sameHostBlockingRules(URL(string: panel)!))
+        let rules = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: Any]])
+        return rules.compactMap { ($0["trigger"] as? [String: Any])?["url-filter"] as? String }
+    }
+
+    private func matches(_ pattern: String, _ url: String) -> Bool {
+        url.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    func testDefaultPortPanel() throws {
+        let f = try filters("https://panel.test/mon")
+        XCTAssertEqual(f.count, 4)
+        XCTAssertTrue(matches(f[0], "https://panel.test:8080/x.png"))
+        XCTAssertFalse(matches(f[0], "https://panel.test.evil/x.png"))
+        XCTAssertTrue(matches(f[2], "https://panel.test/mon/api"))
+        XCTAssertFalse(matches(f[2], "https://panel.test:8080/x"))
+        XCTAssertTrue(matches(f[3], "wss://panel.test/api/ws"))
+    }
+
+    func testExplicitPortAndIPv6() throws {
+        let f = try filters("http://[::1]:25774")
+        XCTAssertTrue(matches(f[0], "http://[::1]:8080/a"))
+        XCTAssertTrue(matches(f[2], "http://[::1]:25774/a"))
+        XCTAssertFalse(matches(f[2], "http://[::1]:8080/a"))
+        XCTAssertTrue(matches(f[3], "ws://[::1]:25774/t"))
+    }
+}

@@ -9,6 +9,8 @@ import KomariKit
 @MainActor
 final class PanelModel {
     let dashboard: DashboardModel
+    /// 创建时连的是哪个面板。面板换了地址或登录方式，这个模型里排队的操作就不再带凭据发出去。
+    let connection: Int
     /// 执行命令时灵动岛和锁屏上的实时活动。
     @ObservationIgnored private var activity: Activity<ExecActivityAttributes>?
     /// 切到后台后再多跑一会儿，把结果收完、更新实时活动。
@@ -53,6 +55,7 @@ final class PanelModel {
 
     init(dashboard: DashboardModel) {
         self.dashboard = dashboard
+        self.connection = dashboard.connection
         if dashboard.isDemo { applyDemo() }
     }
 
@@ -81,7 +84,7 @@ final class PanelModel {
     func loadNotification() async {
         guard !isDemo else { return }
         let edits = notificationEdits
-        let api = await dashboard.authorizedClient()
+        let api = await dashboard.authorizedClient(connection: connection)
         do {
             async let settingsTask = api.notificationSettings()
             async let channelsTask = api.notificationChannels()
@@ -118,7 +121,7 @@ final class PanelModel {
             guard self.notification == settings, let base = self.confirmedNotification else { return }
             do {
                 let changes = settings.changes(from: base)
-                if !changes.isEmpty { try await self.dashboard.authorizedClient().editSettings(changes) }
+                if !changes.isEmpty { try await self.dashboard.authorizedClient(connection: connection).editSettings(changes) }
                 self.confirmedNotification = settings
             } catch {
                 if self.notification == settings { self.notification = base }
@@ -140,7 +143,7 @@ final class PanelModel {
                 try await Task.sleep(for: .seconds(0.6))
             } else {
                 await notificationQueue?.value
-                try await dashboard.authorizedClient().sendTestNotification()
+                try await dashboard.authorizedClient(connection: connection).sendTestNotification()
             }
             testSentAt = Date()
         } catch is CancellationError {
@@ -167,7 +170,7 @@ final class PanelModel {
                 try await Task.sleep(for: .seconds(0.6))
             } else {
                 await notificationQueue?.value
-                try await dashboard.authorizedClient().sendNotification(title: title.isEmpty ? "通知" : title,
+                try await dashboard.authorizedClient(connection: connection).sendNotification(title: title.isEmpty ? "通知" : title,
                                                                         message: message)
             }
             testSentAt = Date()
@@ -185,7 +188,7 @@ final class PanelModel {
     func loadSessions() async {
         guard !isDemo else { return }
         do {
-            var loaded = try await dashboard.authorizedClient().loginSessions()
+            var loaded = try await dashboard.authorizedClient(connection: connection).loginSessions()
             loaded.data.removeAll { $0.session == pendingSessionRemoval?.session }
             sessions = loaded
             sessionsError = nil
@@ -227,7 +230,7 @@ final class PanelModel {
         // 先算好再删：removeAll 的判断里再读 sessions 会同时访问崩溃
         sessions?.data.removeAll { others.contains($0) }
         guard !isDemo else { return }
-        let api = await dashboard.authorizedClient()
+        let api = await dashboard.authorizedClient(connection: connection)
         var failed: [LoginSession] = []
         for session in others {
             do {
@@ -257,7 +260,7 @@ final class PanelModel {
         guard !isDemo else { return }
         Task {
             do {
-                try await dashboard.authorizedClient().deleteSession(removed.session)
+                try await dashboard.authorizedClient(connection: connection).deleteSession(removed.session)
             } catch {
                 sessions?.data.append(removed)
                 toast = "没能让“\(removed.device)”下线：\(AdminModel.message(error))"
@@ -288,7 +291,7 @@ final class PanelModel {
         defer { if generation == logGeneration { isLoadingLogs = false } }
         let query = logQuery
         do {
-            let page = try await dashboard.authorizedClient().logs(page: pageNumber, limit: 50, query: query)
+            let page = try await dashboard.authorizedClient(connection: connection).logs(page: pageNumber, limit: 50, query: query)
             guard generation == logGeneration else { return }
             if reset { logs = [] }
             let known = Set(logs.map(\.id))
@@ -309,7 +312,7 @@ final class PanelModel {
 
     func loadHistory() async {
         guard !isDemo else { return }
-        if let tasks = try? await dashboard.authorizedClient().execHistory() {
+        if let tasks = try? await dashboard.authorizedClient(connection: connection).execHistory() {
             history = Array(tasks.reversed())
         }
     }
@@ -335,7 +338,7 @@ final class PanelModel {
             return .started
         }
         do {
-            let started = try await dashboard.authorizedClient().exec(command: command, clients: clients, twoFactorCode: twoFactorCode)
+            let started = try await dashboard.authorizedClient(connection: connection).exec(command: command, clients: clients, twoFactorCode: twoFactorCode)
             // 新命令确实发出去了才停掉上一条的轮询；发不出去（要验证码、失败）时上一条照常跑完、收尾
             pollTask?.cancel()
             run = ExecRun(command: command, clients: clients, taskId: started.taskId, isPolling: true)
@@ -380,7 +383,7 @@ final class PanelModel {
             while !Task.isCancelled, Date() < deadline {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self, !Task.isCancelled, self.run?.taskId == taskId else { break }
-                if let results = try? await self.dashboard.authorizedClient().execResults(taskId: taskId) {
+                if let results = try? await self.dashboard.authorizedClient(connection: connection).execResults(taskId: taskId) {
                     guard self.run?.taskId == taskId else { break }
                     for result in results { self.run?.results[result.client] = result }
                     self.updateActivity()

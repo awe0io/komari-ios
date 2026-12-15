@@ -60,7 +60,7 @@ final class ManagedConfigModel {
         }
         let editsBefore = edits
         do {
-            let loaded = try await fetch(from: admin.dashboard.authorizedClient())
+            let loaded = try await fetch(from: admin.authorizedClient())
             loadError = nil
             // 有提交在路上，读到的可能是提交前的值，交给提交自己收尾
             guard inFlight == 0 else { return }
@@ -133,7 +133,7 @@ final class ManagedConfigModel {
                 self.inFlight -= 1
                 self.isSaving = self.inFlight > 0
             }
-            let api = await self.admin.dashboard.authorizedClient()
+            let api = await self.admin.authorizedClient()
             guard api.baseURL == panel else { return }
             do {
                 switch source {

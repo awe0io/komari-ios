@@ -48,4 +48,40 @@ public enum KomariAddress {
         if !path.isEmpty, path != "/" { text += path }
         return text
     }
+
+    /// 两个地址是不是同一个面板：协议、主机、端口（没写按协议的默认端口算）、路径（不管末尾斜杠）都一样。
+    /// IPv6 带不带方括号、大小写都不影响。
+    /// `allowingUpgrade`：`existing` 是 http、`candidate` 是同一台主机的 https 也算（只许升级，不许降级）。
+    public static func isSamePanel(_ existing: URL, _ candidate: URL, allowingUpgrade: Bool = false) -> Bool {
+        guard let a = Endpoint(existing), let b = Endpoint(candidate), a.host == b.host, a.path == b.path else {
+            return false
+        }
+        if a.scheme == b.scheme { return a.port == b.port }
+        guard allowingUpgrade, a.scheme == "http", b.scheme == "https" else { return false }
+        // 升级时两边都用默认端口，或者写了同一个端口
+        return (a.isDefaultPort && b.isDefaultPort) || existing.port == candidate.port
+    }
+
+    private struct Endpoint {
+        var scheme: String
+        var host: String
+        var port: Int
+        var path: String
+        var isDefaultPort: Bool
+
+        init?(_ url: URL) {
+            guard let scheme = url.scheme?.lowercased(), let host = url.host, !host.isEmpty else { return nil }
+            let defaultPort = scheme == "https" ? 443 : scheme == "http" ? 80 : nil
+            guard let resolved = url.port ?? defaultPort else { return nil }
+            var bare = host.lowercased()
+            if bare.hasPrefix("["), bare.hasSuffix("]") { bare = String(bare.dropFirst().dropLast()) }
+            var path = url.path
+            while path.hasSuffix("/") { path.removeLast() }
+            self.scheme = scheme
+            self.host = bare
+            self.port = resolved
+            self.path = path
+            self.isDefaultPort = resolved == defaultPort
+        }
+    }
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import UIKit
 import KomariKit
 
@@ -263,13 +264,14 @@ struct AddServerView: View {
     @State private var isWorking = false
     @State private var added: Added?
     @State private var copied = false
+    @State private var copying = false
     @State private var toast: String?
     @FocusState private var nameFocused: Bool
 
+    /// 只记 uuid 和名字。agent 令牌不放进界面状态：显示的命令里令牌是占位符，拷贝时才现取。
     private struct Added: Equatable {
         var uuid: String
         var name: String
-        var command: String
     }
 
     var body: some View {
@@ -294,16 +296,16 @@ struct AddServerView: View {
                 }
 
                 Section {
-                    Text(added.command)
+                    Text(admin.installCommand(token: "<令牌>"))
                         .font(.system(size: 13, design: .monospaced))
                         .foregroundStyle(Palette.text)
-                        .textSelection(.enabled)
                         .padding(.vertical, 4)
-                    CopyRow(title: "拷贝命令", copied: copied) { copy(added.command) }
+                    CopyRow(title: copying ? "正在取令牌…" : "拷贝命令", copied: copied) { copy(added.uuid) }
+                        .disabled(copying)
                 } header: {
                     Text("安装命令")
                 } footer: {
-                    Text("适用于 Linux。命令里带有这台服务器的令牌，不要发给别人。")
+                    Text("适用于 Linux。拷贝的命令里带有这台服务器的令牌，不要发给别人；剪贴板 5 分钟后自动清空，也不会同步到别的设备。")
                 }
 
                 Section {
@@ -377,7 +379,7 @@ struct AddServerView: View {
             defer { isWorking = false }
             do {
                 let new = try await admin.addClient(name: trimmed)
-                added = Added(uuid: new.uuid, name: trimmed, command: admin.installCommand(token: new.token))
+                added = Added(uuid: new.uuid, name: trimmed)
             } catch is CancellationError {
                 return
             } catch {
@@ -386,13 +388,32 @@ struct AddServerView: View {
         }
     }
 
-    private func copy(_ command: String) {
-        UIPasteboard.general.string = command
-        copied = true
+    private func copy(_ uuid: String) {
+        guard !copying else { return }
+        copying = true
         Task {
-            try? await Task.sleep(for: .seconds(2))
-            copied = false
+            defer { copying = false }
+            do {
+                SensitivePasteboard.copy(try await admin.installCommand(for: uuid))
+                copied = true
+                try? await Task.sleep(for: .seconds(2))
+                copied = false
+            } catch is CancellationError {
+                return
+            } catch {
+                toast = "没能取到安装命令：\(AdminModel.message(error))"
+            }
         }
+    }
+}
+
+/// 拷贝带令牌的内容：只放本机剪贴板（不走“通用剪贴板”同步到别的设备），5 分钟后自动清空。
+enum SensitivePasteboard {
+    static func copy(_ text: String) {
+        UIPasteboard.general.setItems(
+            [[UTType.plainText.identifier: text]],
+            options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(5 * 60)]
+        )
     }
 }
 

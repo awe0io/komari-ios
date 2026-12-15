@@ -77,6 +77,25 @@ private struct ActivitySheet: UIViewControllerRepresentable {
 enum PanelWebSession {
     static let cookieName = "session_token"
     private static var stores: [UUID: WKWebsiteDataStore] = [:]
+    /// 按面板地址编译好的拦截规则。
+    private static var rules: [String: WKContentRuleList] = [:]
+
+    /// Cookie 不分端口：同一台主机上别的端口的服务也会收到面板的会话 Cookie。
+    /// 页面跳转和框已经在导航策略里拦了，图片、脚本、fetch 这些子资源请求只能靠内容规则拦：
+    /// 先拦下这台主机的所有请求，再放行面板自己的协议和端口。
+    static func blockingRules(for panel: URL) -> WKContentRuleList? {
+        rules[panel.absoluteString]
+    }
+
+    private static func compileRules(for panel: URL) async {
+        let key = panel.absoluteString
+        guard rules[key] == nil, let json = PanelWeb.sameHostBlockingRules(panel) else { return }
+        let identifier = "komari-same-host-\(abs(key.hashValue))"
+        if let list = try? await WKContentRuleListStore.default().compileContentRuleList(
+            forIdentifier: identifier, encodedContentRuleList: json) {
+            rules[key] = list
+        }
+    }
 
     /// 面板地址、登录方式、密钥变了或者删了面板：丢掉旧的网页数据，下次打开重新带登录态。
     static func forget(_ id: UUID) {
@@ -88,6 +107,7 @@ enum PanelWebSession {
         let instance = dashboard.instance
         let store = stores[instance.id] ?? .nonPersistent()
         stores[instance.id] = store
+        await compileRules(for: instance.url)
         var credential = Credential.none
         if !dashboard.isDemo {
             credential = await dashboard.authorizedClient().credential
@@ -329,6 +349,7 @@ private struct PanelWebContainer: UIViewRepresentable {
         controller.addUserScript(WKUserScript(source: KomariAppBridge.script(panel: panel), injectionTime: .atDocumentStart,
                                               forMainFrameOnly: false))
         controller.add(WeakScriptHandler(context.coordinator), name: KomariAppBridge.name)
+        if let rules = PanelWebSession.blockingRules(for: panel) { controller.add(rules) }
         configuration.userContentController = controller
 
         let web = WKWebView(frame: .zero, configuration: configuration)

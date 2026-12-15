@@ -8,6 +8,8 @@ import KomariKit
 @MainActor
 final class SystemModel {
     let dashboard: DashboardModel
+    /// 创建时连的是哪个面板。面板换了地址或登录方式，这个模型里排队的操作就不再带凭据发出去。
+    let connection: Int
     var toast: String?
 
     // 站点
@@ -55,6 +57,7 @@ final class SystemModel {
 
     init(dashboard: DashboardModel) {
         self.dashboard = dashboard
+        self.connection = dashboard.connection
         if dashboard.isDemo { applyDemo() }
     }
 
@@ -72,7 +75,7 @@ final class SystemModel {
     func loadSite() async {
         guard !isDemo else { return }
         let edits = siteEdits
-        let api = await dashboard.authorizedClient()
+        let api = await dashboard.authorizedClient(connection: connection)
         do {
             async let settingsTask = api.siteSettings()
             async let themesTask = api.themes()
@@ -104,7 +107,7 @@ final class SystemModel {
             guard Self.sameIgnoringTheme(self.site, settings), let base = self.confirmedSite else { return }
             do {
                 let changes = settings.changes(from: base)
-                if !changes.isEmpty { try await self.dashboard.authorizedClient().editSettings(changes) }
+                if !changes.isEmpty { try await self.dashboard.authorizedClient(connection: connection).editSettings(changes) }
                 self.confirmedSite = settings
             } catch {
                 if Self.sameIgnoringTheme(self.site, settings) {
@@ -138,7 +141,7 @@ final class SystemModel {
         Task {
             do {
                 await siteQueue?.value
-                try await dashboard.authorizedClient().setTheme(short)
+                try await dashboard.authorizedClient(connection: connection).setTheme(short)
             } catch {
                 if site?.theme == short { site?.theme = previous }
                 toast = "没能切换主题：\(AdminModel.message(error))"
@@ -151,7 +154,7 @@ final class SystemModel {
     func loadPlugins() async {
         guard !isDemo else { return }
         do {
-            plugins = try await dashboard.authorizedClient().plugins()
+            plugins = try await dashboard.authorizedClient(connection: connection).plugins()
                 .sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
             pluginsError = nil
             hasLoadedPlugins = true
@@ -170,7 +173,7 @@ final class SystemModel {
         guard !isDemo else { return }
         Task {
             do {
-                let result = try await dashboard.authorizedClient().setPlugin(plugin.short, enabled: enabled, approved: approved)
+                let result = try await dashboard.authorizedClient(connection: connection).setPlugin(plugin.short, enabled: enabled, approved: approved)
                 if result == .needsApproval {
                     restore(previous)
                     pluginNeedingApproval = previous
@@ -196,7 +199,7 @@ final class SystemModel {
         guard !isDemo else { return }
         Task {
             do {
-                try await dashboard.authorizedClient().deletePlugin(plugin.short)
+                try await dashboard.authorizedClient(connection: connection).deletePlugin(plugin.short)
             } catch {
                 plugins.insert(plugin, at: min(index, plugins.count))
                 toast = "没能删除“\(plugin.displayName)”：\(AdminModel.message(error))"
@@ -206,7 +209,7 @@ final class SystemModel {
 
     func pluginLogs(_ plugin: PanelPlugin) async throws -> String {
         if isDemo { return DemoData.pluginLogs }
-        return try await dashboard.authorizedClient().pluginLogs(plugin.short)
+        return try await dashboard.authorizedClient(connection: connection).pluginLogs(plugin.short)
     }
 
     // MARK: - 数据
@@ -214,7 +217,7 @@ final class SystemModel {
     func loadDatabase() async {
         guard !isDemo else { return }
         do {
-            database = try await dashboard.authorizedClient().databaseUsage()
+            database = try await dashboard.authorizedClient(connection: connection).databaseUsage()
             databaseError = nil
         } catch is CancellationError {
             return
@@ -232,7 +235,7 @@ final class SystemModel {
                 lastMaintenance = "压缩完成，腾出了 12.4 MB"
                 return
             }
-            let result = try await dashboard.authorizedClient().vacuumDatabase()
+            let result = try await dashboard.authorizedClient(connection: connection).vacuumDatabase()
             if let reclaimed = result.reclaimed {
                 lastMaintenance = reclaimed > 0 ? "压缩完成，腾出了 \(KomariFormat.bytes(Double(reclaimed)))" : "压缩完成，已经很紧凑了"
             } else {
@@ -258,7 +261,7 @@ final class SystemModel {
             if isDemo {
                 try await Task.sleep(for: .seconds(0.6))
             } else {
-                let api = await dashboard.authorizedClient()
+                let api = await dashboard.authorizedClient(connection: connection)
                 switch scope {
                 case .load: try await api.clearLoadRecords()
                 case .all: try await api.clearAllRecords()
@@ -278,7 +281,7 @@ final class SystemModel {
     func loadTraffic(_ uuid: String) async {
         guard !isDemo else { return }
         do {
-            traffic[uuid] = try await dashboard.authorizedClient().traffic(uuid)
+            traffic[uuid] = try await dashboard.authorizedClient(connection: connection).traffic(uuid)
             trafficErrors[uuid] = nil
         } catch is CancellationError {
             return
@@ -296,7 +299,7 @@ final class SystemModel {
             return true
         }
         do {
-            try await dashboard.authorizedClient().updateTrafficCycle(uuid, update)
+            try await dashboard.authorizedClient(connection: connection).updateTrafficCycle(uuid, update)
             await loadTraffic(uuid)
             return true
         } catch {
@@ -312,7 +315,7 @@ final class SystemModel {
             return
         }
         do {
-            try await dashboard.authorizedClient().resetTrafficCycle(uuid)
+            try await dashboard.authorizedClient(connection: connection).resetTrafficCycle(uuid)
             await loadTraffic(uuid)
         } catch {
             toast = "没能重置流量：\(AdminModel.message(error))"
@@ -327,7 +330,7 @@ final class SystemModel {
             return
         }
         do {
-            me = try await dashboard.authorizedClient().me()
+            me = try await dashboard.authorizedClient(connection: connection).me()
             meError = nil
         } catch is CancellationError {
             return
@@ -353,7 +356,7 @@ final class SystemModel {
             return .failed("取不到当前账号。用 API Key 登录时不能改账号密码，请改用账号密码或扫码登录。")
         }
         do {
-            try await dashboard.authorizedClient().updateAccount(uuid: uuid, username: username, password: password, twoFactorCode: code)
+            try await dashboard.authorizedClient(connection: connection).updateAccount(uuid: uuid, username: username, password: password, twoFactorCode: code)
             if let username { me?.username = username }
             return .done
         } catch let error as KomariError {
@@ -389,7 +392,7 @@ final class SystemModel {
             return
         }
         do {
-            let api = await dashboard.authorizedClient()
+            let api = await dashboard.authorizedClient(connection: connection)
             switch kind {
             case .theme:
                 async let catalog = api.themeMarket(refresh: refresh)
@@ -423,7 +426,7 @@ final class SystemModel {
                 }
                 return
             }
-            let api = await dashboard.authorizedClient()
+            let api = await dashboard.authorizedClient(connection: connection)
             switch kind {
             case .theme:
                 try await api.installTheme(item)
@@ -452,7 +455,7 @@ final class SystemModel {
                 try Data("demo".utf8).write(to: url)
                 return url
             }
-            return try await dashboard.authorizedClient().downloadBackup()
+            return try await dashboard.authorizedClient(connection: connection).downloadBackup()
         } catch is CancellationError {
             return nil
         } catch {

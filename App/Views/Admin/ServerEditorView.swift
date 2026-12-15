@@ -385,7 +385,7 @@ struct ServerEditorView: View {
             do {
                 let command = try await admin.installCommand(for: uuid)
                 copyingCommand = false
-                UIPasteboard.general.string = command
+                SensitivePasteboard.copy(command)
                 copied = true
                 try? await Task.sleep(for: .seconds(2))
                 copied = false
