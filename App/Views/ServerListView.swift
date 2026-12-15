@@ -428,7 +428,9 @@ struct OverviewCard: View {
     var onOpen: (String) -> Void = { _ in }
 
     /// 地球直径；放在右下角，往外探出一截（右边 58、下边 60），左边缘不压到数字，被卡片圆角裁掉。
-    private let globeSize: CGFloat = 260
+    @State private var cardWidth: CGFloat = 370
+    /// 直径 260；窄屏（SE、mini）上缩小，左边缘不压到左边的大数字
+    private var globeSize: CGFloat { min(260, max(200, cardWidth - 107)) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -527,6 +529,7 @@ struct OverviewCard: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cardWidth = $0 }
     }
 
     /// 每台服务器一个标记；同一个国家的错开一点。不知道在哪的不画。

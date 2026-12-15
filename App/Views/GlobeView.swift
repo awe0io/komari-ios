@@ -2,8 +2,8 @@ import SwiftUI
 import simd
 
 /// 首页概览里的“你的服务器星球”：陆地是一颗颗小点，每台服务器用你给它选的图标标在所在的国家，
-/// 从主服务器往其他服务器连一道弧线。围着你的服务器来回轻轻摆动（不整圈转，免得它们转到背面），
-/// 手指拖动可以转着看，点图标进入那台服务器。开了“减弱动态效果”就不摆动。
+/// 从主服务器往其他服务器连一道弧线。默认把你的服务器摆在露出来的那块，静止不动（不做纯装饰的循环动画）；
+/// 手指左右拖动可以转着看（上下拖留给列表滚动），点图标进入那台服务器。
 struct GlobeView: View {
     struct Marker: Identifiable, Hashable {
         var id: String
@@ -19,40 +19,29 @@ struct GlobeView: View {
     var hubID: String?
     var onSelect: (String) -> Void = { _ in }
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
-    /// 切到别的标签、推入详情页、滚出屏幕时停帧：看不见还每秒重画 30 次，白白费电
-    @State private var isVisible = false
     @Environment(\.colorScheme) private var colorScheme
-    /// 摆动从这个时刻算起；拖动时为 nil，地球停在手指下面。
-    @State private var spinStart: Date? = Date()
+    /// 拖过以后的朝向；没拖过就是默认朝向。
     @State private var yaw: Double?
-    @State private var pitch: Double?
-    @State private var dragBase: (yaw: Double, pitch: Double)?
+    @State private var dragBase: Double?
+    /// 这一次拖动是横着的（转地球）还是竖着的（让给列表滚动），起手时定下来
+    @State private var dragRotates: Bool?
 
-    /// 左右各摆 0.25 弧度（约 14°），24 秒一个来回。
-    private static let swayAmplitude = 0.25
-    private static let swayPeriod = 24.0
     private static let pitchLimit = 0.65
     private static let iconSize: CGFloat = 20
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30,
-                                paused: reduceMotion || spinStart == nil || !isVisible || scenePhase != .active)) { timeline in
-            Canvas { context, size in
-                draw(in: &context, size: size, angles: angles(at: timeline.date))
-            } symbols: {
-                ForEach(markers) { marker in
-                    MarkerIcon(marker: marker, size: Self.iconSize)
-                        .tag(marker.id)
-                }
+        Canvas { context, size in
+            draw(in: &context, size: size, angles: angles)
+        } symbols: {
+            ForEach(markers) { marker in
+                MarkerIcon(marker: marker, size: Self.iconSize)
+                    .tag(marker.id)
             }
         }
         .aspectRatio(1, contentMode: .fit)
-        .onAppear { isVisible = true }
-        .onDisappear { isVisible = false }
         .contentShape(Circle())
-        .gesture(drag)
+        // 和列表的滚动同时识别：竖着拖照常滚列表，横着拖才转地球
+        .simultaneousGesture(drag)
         .onTapGesture(coordinateSpace: .local) { location in
             select(at: location)
         }
@@ -74,31 +63,24 @@ struct GlobeView: View {
         return (GlobeGeometry.yaw(centering: lon + 16), min(max(lat - 0.23, -Self.pitchLimit), Self.pitchLimit))
     }
 
-    private func angles(at date: Date) -> (yaw: Double, pitch: Double) {
+    private var angles: (yaw: Double, pitch: Double) {
         let home = homeAngles
-        var currentYaw = yaw ?? home.yaw
-        if let spinStart, !reduceMotion {
-            currentYaw += Self.swayAmplitude * sin(date.timeIntervalSince(spinStart) * 2 * .pi / Self.swayPeriod)
-        }
-        return (currentYaw, pitch ?? home.pitch)
+        return (yaw ?? home.yaw, home.pitch)
     }
 
     private var drag: some Gesture {
-        DragGesture(minimumDistance: 6)
+        DragGesture(minimumDistance: 8)
             .onChanged { value in
-                if dragBase == nil {
-                    // 把摆过的角度收进来，再停下摆动
-                    dragBase = angles(at: Date())
-                    spinStart = nil
+                if dragRotates == nil {
+                    dragRotates = abs(value.translation.width) > abs(value.translation.height)
+                    dragBase = angles.yaw
                 }
-                guard let base = dragBase else { return }
-                let radius = 110.0
-                yaw = base.yaw - value.translation.width / radius
-                pitch = min(max(base.pitch + value.translation.height / radius, -Self.pitchLimit), Self.pitchLimit)
+                guard dragRotates == true, let base = dragBase else { return }
+                yaw = base - value.translation.width / 110
             }
             .onEnded { _ in
+                dragRotates = nil
                 dragBase = nil
-                spinStart = Date()
             }
     }
 
@@ -108,7 +90,7 @@ struct GlobeView: View {
         // 视图是正方形，用它的边长算投影
         let side = lastSide
         guard side > 0 else { return }
-        let projection = Projection(size: CGSize(width: side, height: side), angles: angles(at: Date()))
+        let projection = Projection(size: CGSize(width: side, height: side), angles: angles)
         let candidates = markers
             .compactMap { marker -> (id: String, distance: CGFloat, depth: Double)? in
                 guard let p = projection.project(GlobeGeometry.point(lat: marker.lat, lon: marker.lon)), p.depth > 0.15 else { return nil }

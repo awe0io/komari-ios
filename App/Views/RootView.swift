@@ -142,7 +142,6 @@ struct RootView: View {
                                 .secondaryPage()
                         }
                     }
-                    .tabBar(hiddenWhen: !path.isEmpty)
             }
         }
     }
