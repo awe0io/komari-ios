@@ -26,7 +26,10 @@ final class DashboardModel {
     @ObservationIgnored private var generation = 0
     /// 刷新的序号：轮询、下拉、管理操作后的刷新会并行跑，晚发出的结果先到了，早发出的就丢掉，免得旧状态盖掉新状态。
     @ObservationIgnored private var refreshSequence = 0
-    @ObservationIgnored private var appliedRefresh = 0
+    /// 最后写进来的状态（任何刷新都带）和节点信息（只有完整刷新带）各自的序号：
+    /// 快刷新先回来只说明状态更新了，晚到的完整刷新里的节点名、站点设置照样要写
+    @ObservationIgnored private var appliedStatus = 0
+    @ObservationIgnored private var appliedFull = 0
     /// 正在进行的续登。首页和后台会同时要客户端，会话过期时只登录一次，大家等同一个结果。
     @ObservationIgnored private var sessionTask: (generation: Int, task: Task<Void, Never>)?
 
@@ -108,8 +111,8 @@ final class DashboardModel {
         let instance = self.instance
         refreshSequence += 1
         let sequence = refreshSequence
-        /// 这一轮的结果还能不能用：配置没变，也没有更晚发出的刷新已经写进来
-        func isCurrent() -> Bool { generation == self.generation && sequence > appliedRefresh }
+        /// 这一轮的状态还能不能用：配置没变，也没有更晚发出的刷新已经写进状态
+        func isCurrent() -> Bool { generation == self.generation && sequence > appliedStatus }
         do {
             if full || nodes.isEmpty {
                 if instance.auth == .password {
@@ -127,17 +130,22 @@ final class DashboardModel {
                 let (nodes, statuses) = try await (nodesTask, statusTask)
                 let settings = try? await settingsTask
                 let version = try? await versionTask
+                guard generation == self.generation else { return }
+                // 节点信息只和别的完整刷新比
+                if sequence > appliedFull {
+                    appliedFull = sequence
+                    self.nodes = nodes
+                    if let settings { self.settings = settings }
+                    if let version { self.version = version }
+                    lastFullRefresh = Date()
+                }
                 guard isCurrent() else { return }
-                appliedRefresh = sequence
-                self.nodes = nodes
+                appliedStatus = sequence
                 self.statuses = statuses
-                if let settings { self.settings = settings }
-                if let version { self.version = version }
-                lastFullRefresh = Date()
             } else {
                 let statuses = try await KomariClient(baseURL: instance.url, credential: instance.credential).latestStatus()
                 guard isCurrent() else { return }
-                appliedRefresh = sequence
+                appliedStatus = sequence
                 self.statuses = statuses
                 // 有新节点上线了，下一轮把节点信息也拉一遍
                 if statuses.keys.contains(where: { key in !nodes.contains { $0.uuid == key } }) {
@@ -152,7 +160,7 @@ final class DashboardModel {
         } catch {
             // 更晚发出的刷新已经成功了，旧的失败不算数
             guard isCurrent() else { return }
-            appliedRefresh = sequence
+            appliedStatus = sequence
             let failure = (error as? KomariError) ?? .transport(error.localizedDescription)
             self.error = failure
             // 扫码绑定的会话被解绑或过期了，只能重新扫码
