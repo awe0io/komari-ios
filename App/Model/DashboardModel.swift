@@ -35,9 +35,8 @@ final class DashboardModel {
     // MARK: - 配置
 
     func apply(_ newValue: Instance) {
-        let connectionChanged = newValue.url != instance.url
-            || newValue.auth != instance.auth
-            || newValue.username != instance.username
+        // 只改用户名不算换连接：后台改用户名时会话还有效；编辑面板改了用户名会另外走 credentialsChanged
+        let connectionChanged = newValue.url != instance.url || newValue.auth != instance.auth
         instance = newValue
         if connectionChanged { reset() }
     }
