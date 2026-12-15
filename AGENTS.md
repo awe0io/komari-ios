@@ -19,7 +19,7 @@ Komari 服务器监控的原生 SwiftUI iOS 客户端（iOS 17+）。Claude Code
 
 - 这台服务器跑不了 Xcode 和 Swift，不要在本地编译，也不要装工具链。推分支开 PR，GitHub Actions 跑（`.github/workflows/build.yml`，借鉴 T3 Code，用户定的）：先在 Linux 上跑 Plan 决定这轮干什么，没事可做就不排 mac；PR 上 macOS 机器模拟器编译，KomariKit 单元测试同时在 Linux 机器上跑。只改 `.md` 不触发 CI。
 - KomariKit 只能用 Foundation（网络相关的放在 `#if canImport(FoundationNetworking)` 后面），别引入 Apple 专有框架，不然 Linux 上的单元测试跑不了。
-- 截图只手动跑：`gh workflow run build.yml --ref <分支> -f screenshots=true -f shots="35 36 37"`（只截点名的编号，改了哪些页面就写哪些；不填 shots 就全截，慢的时候一张要一分多钟）。改了界面的 PR 合并前跑一次看。
+- 截图只手动跑：`gh workflow run build.yml --ref <分支> -f screenshots=true -f shots="35 36 37"`（只截点名的编号，改了哪些页面就写哪些；不填 shots 就全截，慢的时候一张要一分多钟）。要看 iPad 加 `-f device="iPad Pro 13"`（写模拟器名字的开头就行）。改了界面的 PR 合并前跑一次看。
 - 预览包：PR 加标签 `🚀 预览包`，再打一个未签名 IPA，发成预发布 `pr-<编号>`（不占版本号），链接贴在 PR 评论里，再推提交换成新的；PR 关掉时 `preview-cleanup.yml` 删掉。动效、手感这类截图看不出的改动，先发预览包给用户试，用户说行了再合并。
 - `pr-size.yml` 按改动行数给 PR 打 `size/XS`…`size/XL` 标签。
 - 仓库没开自动合并，也没有必需检查：`gh pr merge --auto` 会不等检查立刻合并。等 `gh pr checks` 全绿、Codex 审查的评论也处理完（见全局规则）再 `gh pr merge --squash`。

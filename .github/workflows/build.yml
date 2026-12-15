@@ -23,6 +23,10 @@ on:
         description: 只截这些编号（如“35 36 37”），空着就全截
         type: string
         default: ""
+      device:
+        description: 截图用的模拟器（如“iPad Pro 13”，写开头就行），空着是 iPhone 17 Pro
+        type: string
+        default: ""
       diagnose:
         description: 截图时额外诊断详情页（分时截图、调用栈、日志）
         type: boolean
@@ -139,6 +143,8 @@ jobs:
         # 模拟器开机很慢（慢的时候十几分钟），一开始就放到后台开，和编译同时进行。
         # 第一次查模拟器列表也要等好几分钟，所以整个脚本都放后台
         run: nohup scripts/screenshots.sh boot > sim-boot.log 2>&1 &
+        env:
+          DEVICE_NAME: ${{ inputs.device || 'iPhone 17 Pro' }}
 
       - name: 恢复 Swift 包缓存
         uses: actions/cache@v4
@@ -230,6 +236,7 @@ jobs:
         env:
           DIAGNOSE: ${{ inputs.diagnose && '1' || '0' }}
           SHOTS_INPUT: ${{ inputs.shots }}
+          DEVICE_NAME: ${{ inputs.device || 'iPhone 17 Pro' }}
 
       - name: 上传日志
         if: always()
