@@ -82,7 +82,9 @@ struct MediumStatusView: View {
                 .frame(width: 118)
             VStack(spacing: 8) {
                 ForEach(snapshot.sortedServers.prefix(3)) { server in
-                    ServerLine(server: server)
+                    Link(destination: DeepLink.node(server.id, panel: snapshot.panelID).url) {
+                        ServerLine(server: server)
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -119,7 +121,9 @@ struct LargeStatusView: View {
             }
             VStack(spacing: 10) {
                 ForEach(snapshot.sortedServers.prefix(6)) { server in
-                    ServerLine(server: server, showsBars: true)
+                    Link(destination: DeepLink.node(server.id, panel: snapshot.panelID).url) {
+                        ServerLine(server: server, showsBars: true)
+                    }
                 }
             }
             Spacer(minLength: 0)

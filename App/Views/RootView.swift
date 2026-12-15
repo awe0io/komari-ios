@@ -21,6 +21,8 @@ struct RootView: View {
     @State private var reloginInstance: Instance?
     /// 用系统相机扫了绑定二维码，从 komari://pair 链接打开的。
     @State private var openedLink: PairingLink?
+    /// 小组件点了另一个面板的服务器：等切完面板再推入它的详情
+    @State private var pendingNode: String?
     @State private var demoScanning = false
     @State private var demoWidgets = false
     @State private var demoStyling = false
@@ -47,7 +49,8 @@ struct RootView: View {
             await app.dashboard(for: instance).run(interval: interval)
         }
         .onChange(of: app.selected?.id) {
-            path = []
+            path = pendingNode.map { [$0] } ?? []
+            pendingNode = nil
         }
         .task(id: scenePhase == .active) {
             guard scenePhase == .active else { return }
@@ -88,6 +91,8 @@ struct RootView: View {
             if let link = PairingLink(url.absoluteString) {
                 tab = .home
                 openedLink = link
+            } else if let link = DeepLink(url) {
+                open(link)
             }
         }
         .onAppear(perform: openDemoScreen)
@@ -168,6 +173,24 @@ struct RootView: View {
             }
             .navigationTitle("Komari")
             .toolbarTitleDisplayMode(.inlineLarge)
+        }
+    }
+
+    /// 小组件点进来：切到它的面板，点的是某台服务器就直接停在它的详情页。
+    private func open(_ link: DeepLink) {
+        let panelID: String?
+        let node: String?
+        switch link {
+        case .panel(let id): (panelID, node) = (id, nil)
+        case .node(let uuid, let panel): (panelID, node) = (panel, uuid)
+        }
+        tab = .home
+        if let panelID, let target = app.instances.first(where: { $0.id.uuidString == panelID }),
+           target.id != app.selected?.id {
+            pendingNode = node
+            app.select(target.id)
+        } else {
+            path = node.map { [$0] } ?? []
         }
     }
 

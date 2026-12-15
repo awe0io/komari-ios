@@ -84,11 +84,13 @@ struct Headline: Codable, Hashable {
     }
 }
 
-/// 写给小组件的快照：当前面板的名字和各台服务器。
+/// 写给小组件的快照：一个面板的名字和各台服务器。
 struct PanelSnapshot: Codable, Hashable {
     var panelName: String
     var updatedAt: Date
     var servers: [ServerSummary]
+    /// App 里面板的 ID，小组件点进来时用它切到这个面板
+    var panelID: String? = nil
 
     var onlineCount: Int { servers.filter(\.isOnline).count }
     var headline: Headline? { Headline.make(servers, now: updatedAt) }
@@ -106,9 +108,62 @@ struct PanelSnapshot: Codable, Hashable {
     }
 }
 
+/// 小组件点进 App 的链接：komari://panel/<面板 ID>、komari://node/<服务器 UUID>?panel=<面板 ID>。
+enum DeepLink: Equatable {
+    case panel(String?)
+    case node(String, panel: String?)
+
+    var url: URL {
+        var components = URLComponents()
+        components.scheme = "komari"
+        switch self {
+        case .panel(let id):
+            components.host = "panel"
+            components.path = id.map { "/" + $0 } ?? ""
+        case .node(let uuid, let panel):
+            components.host = "node"
+            components.path = "/" + uuid
+            if let panel { components.queryItems = [URLQueryItem(name: "panel", value: panel)] }
+        }
+        return components.url ?? URL(string: "komari://panel")!
+    }
+
+    init?(_ url: URL) {
+        guard url.scheme?.lowercased() == "komari",
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        else { return nil }
+        let id = components.path.split(separator: "/").first.map(String.init)
+        switch components.host?.lowercased() {
+        case "panel":
+            self = .panel(id)
+        case "node":
+            guard let id else { return nil }
+            self = .node(id, panel: components.queryItems?.first { $0.name == "panel" }?.value)
+        default:
+            return nil
+        }
+    }
+}
+
+/// 小组件编辑时能选的面板。
+struct PanelRef: Codable, Hashable, Identifiable {
+    var id: String
+    var name: String
+}
+
+/// App Group 里的快照：每个面板一份，外加 App 里的当前面板和面板列表。
+struct SnapshotLibrary: Codable {
+    /// App 里当前选中的面板；小组件没选面板时跟着它
+    var current: String?
+    var panels: [PanelRef] = []
+    var snapshots: [String: PanelSnapshot] = [:]
+}
+
 /// App Group 里的快照文件。没有 App Group 权限（比如自签时没带上）就什么也不做，小组件提示打开 App。
 enum SnapshotStore {
-    static let fileName = "panel-snapshot.json"
+    static let fileName = "panel-snapshots.json"
+    /// 只存当前面板的旧版文件：App 更新后第一次写快照前，小组件先读它
+    static let legacyFileName = "panel-snapshot.json"
 
     /// 自签工具常把 App Group 改成带团队后缀的名字，这里挨个试。
     static var containerURL: URL? {
@@ -127,24 +182,90 @@ enum SnapshotStore {
         return nil
     }
 
-    static func load() -> PanelSnapshot? {
+    /// 某个面板的快照；`panel` 为空或者那个面板已经删了，就用 App 里的当前面板。
+    static func load(panel: String? = nil) -> PanelSnapshot? {
+        guard let library = library() else { return legacy() }
+        if let panel, let snapshot = library.snapshots[panel] { return snapshot }
+        if let panel, library.panels.contains(where: { $0.id == panel }) { return nil }
+        return library.current.flatMap { library.snapshots[$0] }
+    }
+
+    /// 小组件编辑时列出的面板，顺序和 App 里一样。
+    static func panels() -> [PanelRef] {
+        library()?.panels ?? []
+    }
+
+    static func library() -> SnapshotLibrary? {
         guard let url = containerURL?.appendingPathComponent(fileName),
               let data = try? Data(contentsOf: url)
         else { return nil }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .secondsSince1970
+        return try? decoder.decode(SnapshotLibrary.self, from: data)
+    }
+
+    /// 写进新的快照，更新当前面板和面板列表；列表里没有的面板（删掉了）的快照一起丢掉。
+    static func update(current: String?, panels: [PanelRef], snapshots: [PanelSnapshot]) {
+        guard let url = containerURL?.appendingPathComponent(fileName) else { return }
+        var library = library() ?? migratedLibrary(panels: panels)
+        library.current = current
+        library.panels = panels
+        for snapshot in snapshots {
+            guard let id = snapshot.panelID else { continue }
+            library.snapshots[id] = snapshot
+        }
+        let ids = Set(panels.map(\.id))
+        library.snapshots = library.snapshots.filter { ids.contains($0.key) }
+        guard let data = try? encoder.encode(library) else { return }
+        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        if let legacy = containerURL?.appendingPathComponent(legacyFileName) {
+            try? FileManager.default.removeItem(at: legacy)
+        }
+    }
+
+    /// 面板都删了：小组件不能一直显示已经删掉的面板。
+    static func clear() {
+        for name in [fileName, legacyFileName] {
+            guard let url = containerURL?.appendingPathComponent(name) else { continue }
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    static var isEmpty: Bool {
+        guard let container = containerURL else { return true }
+        return [fileName, legacyFileName].allSatisfy {
+            !FileManager.default.fileExists(atPath: container.appendingPathComponent($0).path)
+        }
+    }
+
+    /// 第一次写新文件：旧文件里那份先搬过来，这次刷新失败也不丢。
+    /// 旧文件没记是哪个面板的，按面板名字认领；对不上或者重名就不认，免得把别的面板的服务器挂过去。
+    private static func migratedLibrary(panels: [PanelRef]) -> SnapshotLibrary {
+        var library = SnapshotLibrary()
+        if var snapshot = legacy() {
+            let owners = panels.filter { $0.name == snapshot.panelName }
+            if owners.count == 1, let owner = owners.first {
+                snapshot.panelID = owner.id
+                library.snapshots[owner.id] = snapshot
+            }
+        }
+        return library
+    }
+
+    private static func legacy() -> PanelSnapshot? {
+        guard let url = containerURL?.appendingPathComponent(legacyFileName),
+              let data = try? Data(contentsOf: url)
+        else { return nil }
         return try? decoder.decode(PanelSnapshot.self, from: data)
     }
 
-    static func save(_ snapshot: PanelSnapshot?) {
-        guard let url = containerURL?.appendingPathComponent(fileName) else { return }
-        guard let snapshot else {
-            try? FileManager.default.removeItem(at: url)
-            return
-        }
+    private static var decoder: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        return decoder
+    }
+
+    private static var encoder: JSONEncoder {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .secondsSince1970
-        guard let data = try? encoder.encode(snapshot) else { return }
-        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        return encoder
     }
 }

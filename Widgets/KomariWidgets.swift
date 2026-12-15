@@ -1,6 +1,7 @@
 import SwiftUI
 import WidgetKit
 import ActivityKit
+import AppIntents
 
 @main
 struct KomariWidgets: WidgetBundle {
@@ -12,24 +13,64 @@ struct KomariWidgets: WidgetBundle {
 
 // MARK: - 服务器状态小组件
 
+/// 编辑小组件时选的面板。列表来自 App 写进 App Group 的快照。
+struct PanelEntity: AppEntity {
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "面板"
+    static var defaultQuery = PanelQuery()
+
+    var id: String
+    var name: String
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(name)")
+    }
+}
+
+struct PanelQuery: EntityQuery {
+    func entities(for identifiers: [PanelEntity.ID]) async throws -> [PanelEntity] {
+        all().filter { identifiers.contains($0.id) }
+    }
+
+    func suggestedEntities() async throws -> [PanelEntity] {
+        all()
+    }
+
+    private func all() -> [PanelEntity] {
+        SnapshotStore.panels().map { PanelEntity(id: $0.id, name: $0.name) }
+    }
+}
+
+struct StatusConfiguration: WidgetConfigurationIntent {
+    static var title: LocalizedStringResource = "服务器状态"
+    static var description = IntentDescription("选一个面板；不选就跟着 App 里的当前面板。")
+
+    @Parameter(title: "面板")
+    var panel: PanelEntity?
+}
+
 struct StatusEntry: TimelineEntry {
     var date: Date
     var snapshot: PanelSnapshot?
+    /// 编辑小组件时选的面板；还没有它的快照时，点小组件也要打开它
+    var panelID: String?
 }
 
-struct StatusProvider: TimelineProvider {
+struct StatusProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> StatusEntry {
         StatusEntry(date: Date(), snapshot: .preview)
     }
 
-    func getSnapshot(in context: Context, completion: @escaping (StatusEntry) -> Void) {
-        completion(StatusEntry(date: Date(), snapshot: context.isPreview ? (SnapshotStore.load() ?? .preview) : SnapshotStore.load()))
+    func snapshot(for configuration: StatusConfiguration, in context: Context) async -> StatusEntry {
+        let snapshot = SnapshotStore.load(panel: configuration.panel?.id)
+        return StatusEntry(date: Date(), snapshot: context.isPreview ? (snapshot ?? .preview) : snapshot,
+                           panelID: configuration.panel?.id)
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<StatusEntry>) -> Void) {
+    func timeline(for configuration: StatusConfiguration, in context: Context) async -> Timeline<StatusEntry> {
         // 数据来自 App 写的快照；App 在前台刷新和后台刷新时都会让小组件重新读
-        let entry = StatusEntry(date: Date(), snapshot: SnapshotStore.load())
-        completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(30 * 60))))
+        let entry = StatusEntry(date: Date(), snapshot: SnapshotStore.load(panel: configuration.panel?.id),
+                                panelID: configuration.panel?.id)
+        return Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(30 * 60)))
     }
 }
 
@@ -58,6 +99,8 @@ struct StatusWidgetView: View {
                 }
             }
         }
+        // 点空白处打开这个面板的首页；中号、大号里点某台服务器直达它的详情
+        .widgetURL(DeepLink.panel(entry.snapshot?.panelID ?? entry.panelID).url)
         .containerBackground(for: .widget) {
             Color(uiColor: .systemBackground)
         }
@@ -66,7 +109,7 @@ struct StatusWidgetView: View {
 
 struct StatusWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "status", provider: StatusProvider()) { entry in
+        AppIntentConfiguration(kind: "status", intent: StatusConfiguration.self, provider: StatusProvider()) { entry in
             StatusWidgetView(entry: entry)
         }
         .configurationDisplayName("服务器状态")
