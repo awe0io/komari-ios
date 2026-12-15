@@ -313,7 +313,7 @@ struct MarketView: View {
                 }
                 .listStyle(.insetGrouped)
                 .searchable(text: $query, prompt: kind == .theme ? "搜索主题" : "搜索插件")
-            } else if let error = system.marketError {
+            } else if let error = system.marketError(kind) {
                 AdminLoadFailed(error: error) { Task { await system.loadMarket(kind) } }
             } else {
                 ProgressView()

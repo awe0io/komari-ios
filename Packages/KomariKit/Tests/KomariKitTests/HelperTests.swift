@@ -29,6 +29,16 @@ final class DateTests: XCTestCase {
         XCTAssertNil(KomariDate.parse("yesterday"))
         XCTAssertNil(KomariDate.parse("2026-13-01T00:00:00Z"))
         XCTAssertNil(KomariDate.parse("2026-12-07T17:42:40Q"))
+        XCTAssertNil(KomariDate.parse("2026-02-31T00:00:00Z"))
+        XCTAssertNil(KomariDate.parse("2026-12-07T17:42:40+08:x0"))
+        XCTAssertNil(KomariDate.parse("2026-12-07T17:42:40Zjunk"))
+        XCTAssertNil(KomariDate.parse("2026-12-07T17:42:40+0800 UTC"))
+    }
+
+    func testLeapDayAndShortOffset() {
+        XCTAssertNotNil(KomariDate.parse("2028-02-29T00:00:00Z"))
+        XCTAssertNil(KomariDate.parse("2026-02-29T00:00:00Z"))
+        XCTAssertEqual(KomariDate.parse("2026-12-08T01:42:40+08"), KomariDate.parse("2026-12-07T17:42:40Z"))
     }
 }
 
@@ -329,5 +339,40 @@ final class SameHostRulesTests: XCTestCase {
         XCTAssertTrue(matches(f[2], "http://[::1]:25774/a"))
         XCTAssertFalse(matches(f[2], "http://[::1]:8080/a"))
         XCTAssertTrue(matches(f[3], "ws://[::1]:25774/t"))
+    }
+}
+
+final class BoundaryTests: XCTestCase {
+    func testHugeNumbersDoNotCrash() {
+        XCTAssertEqual(KomariFormat.clampedInt(1e300), .max)
+        XCTAssertEqual(KomariFormat.clampedInt(-1e300), .min)
+        XCTAssertEqual(KomariFormat.clampedInt(.nan), 0)
+        XCTAssertEqual(KomariFormat.clampedInt(42.9), 42)
+        XCTAssertFalse(KomariFormat.duration(1e300).isEmpty)
+        XCTAssertFalse(KomariFormat.shortDuration(1e300).isEmpty)
+        XCTAssertFalse(KomariFormat.latency(1e300).isEmpty)
+        XCTAssertFalse(KomariFormat.count(-1e300).isEmpty)
+        XCTAssertFalse(LoadMetric.cpu.axisLabel(1e300).isEmpty)
+    }
+
+    func testNonFinitePointsAreDropped() {
+        let now = Date()
+        let points = [
+            ChartPoint(time: now, value: .nan, series: "a"),
+            ChartPoint(time: now.addingTimeInterval(1), value: 1, series: "a"),
+            ChartPoint(time: now.addingTimeInterval(2), value: .infinity, series: "a"),
+        ]
+        XCTAssertEqual(thinPreservingPeaks(points, limit: 360).map(\.value), [1])
+    }
+
+    func testIPv6Display() {
+        XCTAssertEqual(KomariAddress.display(URL(string: "http://[::1]:25774")!), "[::1]:25774")
+        XCTAssertEqual(KomariAddress.display(URL(string: "https://panel.test/mon")!), "panel.test/mon")
+    }
+
+    func testScriptDomainScheme() {
+        let panel = URL(string: "https://panel.test")!
+        XCTAssertEqual(AgentInstall.endpoint(scriptDomain: "httpbin.org", panel: panel), "http://httpbin.org")
+        XCTAssertEqual(AgentInstall.endpoint(scriptDomain: "HTTPS://a.test/", panel: panel), "HTTPS://a.test")
     }
 }

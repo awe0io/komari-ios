@@ -24,7 +24,7 @@ enum Palette {
         case .good?: return success
         case .warning?: return accent
         case .bad?: return danger
-        case nil: return tertiary
+        case .stale?, nil: return tertiary
         }
     }
 

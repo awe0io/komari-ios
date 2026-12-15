@@ -176,6 +176,7 @@ private struct ManagedFieldRow: View {
         case .nodes, .pingTasks:
             NavigationLink {
                 ManagedSelectionView(model: model, item: item)
+                    .secondaryPage()
             } label: {
                 LabeledContent(item.name, value: selectionSummary)
             }

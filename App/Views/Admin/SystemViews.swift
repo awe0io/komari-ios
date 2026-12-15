@@ -68,24 +68,25 @@ struct SiteSettingsView: View {
                 Text("显示在面板首页和浏览器标题上。")
             }
 
-            if !system.themes.isEmpty {
-                Section {
-                    ForEach(system.themes) { theme in
-                        Button {
-                            withMotion(Motion.quick) { system.setTheme(theme.short) }
-                        } label: {
-                            ThemeRow(theme: theme, isCurrent: theme.short == site.theme)
-                        }
-                        .buttonStyle(.plain)
+            // 主题列表空着（没拉下来）时也留着“主题市场”入口
+            Section {
+                ForEach(system.themes) { theme in
+                    Button {
+                        withMotion(Motion.quick) { system.setTheme(theme.short) }
+                    } label: {
+                        ThemeRow(theme: theme, isCurrent: theme.short == site.theme)
                     }
-                    NavigationLink(value: AdminRoute.themeMarket) {
-                        Label("主题市场", systemImage: "bag")
-                    }
-                } header: {
-                    Text("主题")
-                } footer: {
-                    Text("访客看到的面板外观。主题自己的设置在“网页后台”里。")
+                    .buttonStyle(.plain)
                 }
+                NavigationLink(value: AdminRoute.themeMarket) {
+                    Label("主题市场", systemImage: "bag")
+                }
+            } header: {
+                Text("主题")
+            } footer: {
+                Text(system.themes.isEmpty
+                     ? "没取到已安装的主题，下拉刷新再试。主题市场里可以装新的。"
+                     : "访客看到的面板外观。主题自己的设置在“网页后台”里。")
             }
 
             Section {

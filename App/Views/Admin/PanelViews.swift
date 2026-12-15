@@ -228,6 +228,15 @@ struct LoginSessionsView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .overlay {
+            if panel.sortedSessions.isEmpty {
+                ContentUnavailableView {
+                    Label("没有登录设备", systemImage: "iphone.slash")
+                } description: {
+                    Text("用账号密码或扫码登录过的设备会显示在这里。")
+                }
+            }
+        }
         .refreshable { await panel.loadSessions() }
         .confirmationDialog("让其他设备全部下线？", isPresented: $confirmingAll, titleVisibility: .visible) {
             Button("全部下线", role: .destructive) {
@@ -330,6 +339,25 @@ struct ExecView: View {
             Section {
                 ForEach(admin.clients) { client in
                     serverRow(client)
+                }
+                if admin.clients.isEmpty {
+                    if !admin.hasLoaded {
+                        HStack {
+                            Text("正在加载服务器…")
+                                .foregroundStyle(Palette.secondary)
+                            Spacer()
+                            ProgressView()
+                        }
+                    } else if let error = admin.loadError {
+                        Button {
+                            Task { await admin.load() }
+                        } label: {
+                            Label("没加载出服务器：\(AdminModel.message(error))。点一下重试", systemImage: "arrow.clockwise")
+                        }
+                    } else {
+                        Text("还没有服务器")
+                            .foregroundStyle(Palette.secondary)
+                    }
                 }
             } header: {
                 Text("服务器（已选 \(selected.count) 台）")

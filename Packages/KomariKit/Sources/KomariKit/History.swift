@@ -82,7 +82,7 @@ public enum LoadMetric: String, CaseIterable, Identifiable, Sendable {
     /// 纵轴刻度用的短写法。
     public func axisLabel(_ value: Double) -> String {
         switch self {
-        case .cpu, .ram, .disk: return "\(Int(value.rounded()))%"
+        case .cpu, .ram, .disk: return "\(KomariFormat.clampedInt(value.rounded()))%"
         case .network: return KomariFormat.speed(value)
         case .load: return value < 10 ? String(format: "%.1f", value) : KomariFormat.count(value)
         case .connections: return KomariFormat.count(value)
@@ -203,6 +203,8 @@ public func thin<T>(_ items: [T], limit: Int) -> [T] {
 /// 名额按总数算，不按段分：丢包很频繁、分成上万段时也不会超出上限；
 /// 段号跟着点走，留下的点之间段号不同的地方照样断开。
 public func thinPreservingPeaks(_ points: [ChartPoint], limit: Int) -> [ChartPoint] {
+    // NaN、无穷大画不出来，还会把纵轴撑坏
+    let points = points.filter(\.value.isFinite)
     guard limit > 1 else { return points }
     // 同一时刻的点归成一行，按出现顺序
     var rows: [[ChartPoint]] = []

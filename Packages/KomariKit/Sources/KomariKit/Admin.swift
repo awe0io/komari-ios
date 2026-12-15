@@ -346,7 +346,9 @@ public enum AgentInstall {
         let domain = (scriptDomain ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if !domain.isEmpty {
             let trimmed = domain.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
-            return trimmed.hasPrefix("http") ? trimmed : "http://" + trimmed
+            // 只认真正的 http:// 和 https://（不分大小写）：httpbin.org 这种域名不算写了协议
+            let lower = trimmed.lowercased()
+            return lower.hasPrefix("http://") || lower.hasPrefix("https://") ? trimmed : "http://" + trimmed
         }
         return panel.absoluteString.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
     }

@@ -43,10 +43,18 @@ public enum KomariFormat {
         percent(fraction * 100)
     }
 
+    /// 转成整数，超出范围的钳到边界、NaN 当 0。探针偶尔会报离谱的大数，直接 `Int(...)` 会崩溃。
+    public static func clampedInt(_ value: Double) -> Int {
+        guard value.isFinite else { return value.isNaN ? 0 : (value > 0 ? .max : .min) }
+        if value >= Double(Int.max) { return .max }
+        if value <= Double(Int.min) { return .min }
+        return Int(value)
+    }
+
     /// `12 天 4 小时`、`4 小时 12 分钟`、`12 分钟`。
     public static func duration(_ seconds: Double) -> String {
         guard seconds.isFinite, seconds >= 0 else { return "–" }
-        let total = Int(seconds)
+        let total = clampedInt(seconds)
         let days = total / 86_400
         let hours = (total % 86_400) / 3600
         let minutes = (total % 3600) / 60
@@ -59,7 +67,7 @@ public enum KomariFormat {
     /// 只保留最大的单位：`12 天`、`4 小时`、`12 分钟`。
     public static func shortDuration(_ seconds: Double) -> String {
         guard seconds.isFinite, seconds >= 0 else { return "–" }
-        let total = Int(seconds)
+        let total = clampedInt(seconds)
         if total >= 86_400 { return "\(total / 86_400) 天" }
         if total >= 3600 { return "\(total / 3600) 小时" }
         if total >= 60 { return "\(total / 60) 分钟" }
@@ -70,7 +78,7 @@ public enum KomariFormat {
     public static func latency(_ milliseconds: Double) -> String {
         guard milliseconds.isFinite else { return "–" }
         if milliseconds < 0 { return "超时" }
-        return "\(Int(milliseconds.rounded())) ms"
+        return "\(clampedInt(milliseconds.rounded())) ms"
     }
 
     public static func load(_ value: Double) -> String {
@@ -80,7 +88,7 @@ public enum KomariFormat {
 
     public static func count(_ value: Double) -> String {
         guard value.isFinite else { return "–" }
-        return String(Int(value.rounded()))
+        return String(clampedInt(value.rounded()))
     }
 
     /// 1 位到 3 位有效数字：`1.50`、`23.4`、`145`。
