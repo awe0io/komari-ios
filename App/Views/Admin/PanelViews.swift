@@ -512,7 +512,7 @@ private struct ExecResultRow: View {
             let code = result.exitCode ?? 0
             Text(code == 0 ? "完成" : "退出码 \(code)")
                 .font(Typo.captionStrong)
-                .foregroundStyle(code == 0 ? Palette.success : Palette.danger)
+                .foregroundStyle(code == 0 ? Palette.successText : Palette.dangerText)
         } else if isPolling {
             ProgressView()
         } else {

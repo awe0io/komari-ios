@@ -19,12 +19,15 @@ struct KomariApp: App {
                 .environment(app)
                 .tint(Palette.accent)
                 .preferredColorScheme(appearance.colorScheme)
+                // 字号跟系统走，但卡片、圆环是按普通字号排的：辅助功能里的超大字号不再往上放
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
         .onChange(of: scenePhase) { _, phase in
             // 退到后台时写一次快照，再约一次后台刷新，小组件就不会一直停在旧数据
             if phase == .background {
                 app.writeSnapshot(force: true)
-                Self.scheduleRefresh()
+                // 还没添加面板时没什么可刷新的
+                if !app.instances.isEmpty { Self.scheduleRefresh() }
             }
         }
         .backgroundTask(.appRefresh(BackgroundRefresh.identifier)) {

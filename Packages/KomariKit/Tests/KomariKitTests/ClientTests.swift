@@ -107,6 +107,7 @@ final class ClientTests: XCTestCase {
 
         let telecom = history.points(taskID: 1)
         XCTAssertEqual(telecom.map(\.value), [250, 248], "丢包的点不画")
+        XCTAssertEqual(telecom.map(\.segment), [0, 1], "丢包的地方断开折线")
         XCTAssertEqual(history.lossRate(taskID: 1), 0.35)
         XCTAssertEqual(history.points(taskID: 2).count, 1)
         XCTAssertTrue(history.points(taskID: 9).isEmpty)

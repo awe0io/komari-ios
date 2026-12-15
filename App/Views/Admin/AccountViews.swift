@@ -145,7 +145,7 @@ struct ChangePasswordView: View {
                     .onSubmit { focus = showsCode ? .code : nil }
             } footer: {
                 Text(problem ?? "至少 6 个字符。")
-                    .foregroundStyle(problem == nil ? Palette.secondary : Palette.danger)
+                    .foregroundStyle(problem == nil ? Palette.secondary : Palette.dangerText)
             }
 
             if showsCode {

@@ -323,7 +323,7 @@ private struct PluginRow: View {
             if let status {
                 Text(status)
                     .font(.footnote)
-                    .foregroundStyle(plugin.hasProblem ? Palette.danger : Palette.secondary)
+                    .foregroundStyle(plugin.hasProblem ? Palette.dangerText : Palette.secondary)
                     .lineLimit(2)
                     .padding(.leading, 14)
             }

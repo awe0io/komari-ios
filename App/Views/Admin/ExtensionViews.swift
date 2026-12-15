@@ -56,7 +56,7 @@ struct ManagedConfigSections: View {
                 if let title { Text(title) }
             } footer: {
                 Text("没能读取设置：\(AdminModel.message(error))")
-                    .foregroundStyle(Palette.danger)
+                    .foregroundStyle(Palette.dangerText)
             }
         } else {
             Section {
@@ -77,10 +77,10 @@ struct ManagedConfigSections: View {
         let invalid = config.invalidNumbers
         if !missing.isEmpty {
             Text("还要填：\(missing.map(\.name).joined(separator: "、"))。填好后自动保存。")
-                .foregroundStyle(Palette.danger)
+                .foregroundStyle(Palette.dangerText)
         } else if !invalid.isEmpty {
             Text("\(invalid.map(\.name).joined(separator: "、"))要填数字。改好后自动保存。")
-                .foregroundStyle(Palette.danger)
+                .foregroundStyle(Palette.dangerText)
         } else if model.isSaving {
             Text("正在保存…")
         } else if model.savedAt != nil {
@@ -475,7 +475,7 @@ private struct PluginStatusCard: View {
                     .frame(width: 8, height: 8)
                 Text(status)
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(tone == Palette.success ? Palette.text : tone)
+                    .foregroundStyle(plugin.hasProblem ? Palette.dangerText : tone == Palette.success ? Palette.text : tone)
                     .contentTransition(.opacity)
             }
             if !detail.isEmpty {

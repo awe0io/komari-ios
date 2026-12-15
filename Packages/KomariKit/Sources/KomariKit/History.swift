@@ -96,11 +96,14 @@ public struct ChartPoint: Identifiable, Hashable, Sendable {
     public var time: Date
     public var value: Double
     public var series: String
+    /// 同一系列里第几段。段与段之间不连线（比如延迟图里连续丢包的地方）。
+    public var segment: Int
 
-    public init(time: Date, value: Double, series: String) {
+    public init(time: Date, value: Double, series: String, segment: Int = 0) {
         self.time = time
         self.value = value
         self.series = series
+        self.segment = segment
     }
 }
 
@@ -156,11 +159,24 @@ public struct SeriesSummary: Equatable, Sendable {
 }
 
 public extension PingHistory {
-    /// 某个任务的延迟点，丢包的点不画。
+    /// 某个任务的延迟点。丢包的点不画，并在那里断开折线（换下一段），
+    /// 免得断网期间被两头的点连成一条看着正常的线。
     func points(taskID: Int) -> [ChartPoint] {
-        (records ?? [])
-            .filter { $0.taskId == taskID && !$0.isLost }
-            .map { ChartPoint(time: $0.time, value: $0.value, series: "延迟") }
+        var points: [ChartPoint] = []
+        var segment = 0
+        var lostSinceLast = false
+        for record in records ?? [] where record.taskId == taskID {
+            if record.isLost {
+                lostSinceLast = !points.isEmpty
+                continue
+            }
+            if lostSinceLast {
+                segment += 1
+                lostSinceLast = false
+            }
+            points.append(ChartPoint(time: record.time, value: record.value, series: "延迟", segment: segment))
+        }
+        return points
     }
 
     /// 某个任务的丢包率（0–100）：优先用服务端算好的，没有就自己数。
@@ -177,4 +193,49 @@ public func thin<T>(_ items: [T], limit: Int) -> [T] {
     guard limit > 1, items.count > limit else { return items }
     let step = Double(items.count - 1) / Double(limit - 1)
     return (0..<limit).map { items[Int((Double($0) * step).rounded())] }
+}
+
+/// 图表点太多时抽稀，保留峰值。`limit` 是最多留多少个时刻。
+///
+/// 按时刻分桶，每桶给每条线留最高、最低的那个时刻，首尾都在。等间隔抽样在 7 天、30 天的范围里
+/// 会把几分钟的 CPU 打满、带宽跑满跳过去。
+/// 留下的是整个时刻：同一时刻的下载和上传一起留着，按住图表看数值时两条线都有。
+/// 名额按总数算，不按段分：丢包很频繁、分成上万段时也不会超出上限；
+/// 段号跟着点走，留下的点之间段号不同的地方照样断开。
+public func thinPreservingPeaks(_ points: [ChartPoint], limit: Int) -> [ChartPoint] {
+    guard limit > 1 else { return points }
+    // 同一时刻的点归成一行，按出现顺序
+    var rows: [[ChartPoint]] = []
+    var rowIndex: [Date: Int] = [:]
+    for point in points {
+        if let i = rowIndex[point.time] {
+            rows[i].append(point)
+        } else {
+            rowIndex[point.time] = rows.count
+            rows.append([point])
+        }
+    }
+    guard rows.count > limit else { return points }
+    let series = Array(Set(points.map(\.series))).sorted()
+    // 每桶每条线最多留两个时刻（最高、最低）
+    let buckets = max(1, limit / (2 * max(series.count, 1)))
+    let size = Double(rows.count) / Double(buckets)
+    var kept = Set<Int>([0, rows.count - 1])
+    for bucket in 0..<buckets {
+        let lower = Int((Double(bucket) * size).rounded(.down))
+        let upper = min(rows.count, Int((Double(bucket + 1) * size).rounded(.down)))
+        guard lower < upper else { continue }
+        for name in series {
+            var low: (index: Int, value: Double)?
+            var high: (index: Int, value: Double)?
+            for i in lower..<upper {
+                guard let value = rows[i].first(where: { $0.series == name })?.value else { continue }
+                if low == nil || value < low!.value { low = (i, value) }
+                if high == nil || value > high!.value { high = (i, value) }
+            }
+            if let low { kept.insert(low.index) }
+            if let high { kept.insert(high.index) }
+        }
+    }
+    return kept.sorted().flatMap { rows[$0] }
 }

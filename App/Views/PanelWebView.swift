@@ -429,6 +429,8 @@ final class PanelWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, W
     private let state: PanelWebState
     private var observations: [NSKeyValueObservation] = []
     private var downloads: [ObjectIdentifier: URL] = [:]
+    /// 上次网页进程崩了自动重载的时间：短时间里又崩就别再重载，免得一直闪
+    private var lastCrashReload: Date?
 
     init(panel: URL, store: WKWebsiteDataStore, state: PanelWebState) {
         self.panel = panel
@@ -566,6 +568,11 @@ final class PanelWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, W
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if let last = lastCrashReload, Date().timeIntervalSince(last) < 10 {
+            state.error = "这个页面反复崩溃，可能占用内存太多。"
+            return
+        }
+        lastCrashReload = Date()
         webView.reload()
     }
 

@@ -250,6 +250,16 @@ final class AdminTests: XCTestCase {
         XCTAssertEqual(AgentInstall.quote("it's"), #"'it'\''s'"#)
         XCTAssertEqual(AgentInstall.quote(""), "''")
     }
+
+    func testCopyAddress() {
+        var client = ManagedClient(uuid: "u-1")
+        XCTAssertNil(client.address)
+        client.ipv4 = " "
+        client.ipv6 = "2001:db8::1"
+        XCTAssertEqual(client.address, "2001:db8::1", "只有 IPv6 的机器用 IPv6")
+        client.ipv4 = "203.0.113.5"
+        XCTAssertEqual(client.address, "203.0.113.5")
+    }
 }
 
 enum AdminFixtures {

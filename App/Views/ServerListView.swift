@@ -8,6 +8,8 @@ struct ServerListView: View {
     let model: DashboardModel
     /// 打开某台服务器的详情（地球上点图标时用）。
     var onOpen: (String) -> Void = { _ in }
+    /// 面板里还没有服务器时的“添加服务器”。
+    var onAddServer: () -> Void = {}
     var onRelogin: () -> Void
 
     @State private var query = ""
@@ -85,7 +87,10 @@ struct ServerListView: View {
                     ContentUnavailableView {
                         Label("面板里还没有服务器", systemImage: "server.rack")
                     } description: {
-                        Text("在网页后台添加服务器并安装 agent，这里会自动出现。")
+                        Text("添加服务器并在上面安装 agent，这里会自动出现。")
+                    } actions: {
+                        Button("添加服务器", action: onAddServer)
+                            .glassButton(prominent: true)
                     }
                 }
                 .listRowBackground(Color.clear)
@@ -137,12 +142,15 @@ struct ServerListView: View {
                                         Label("编辑", systemImage: "slider.horizontal.3")
                                     }
                                     .tint(Color(uiColor: .systemBlue))
-                                    Button {
-                                        terminalTarget = entry
-                                    } label: {
-                                        Label("终端", systemImage: "terminal")
+                                    // 离线的连不上终端，和长按菜单一样不给
+                                    if entry.isOnline {
+                                        Button {
+                                            terminalTarget = entry
+                                        } label: {
+                                            Label("终端", systemImage: "terminal")
+                                        }
+                                        .tint(Color(uiColor: .darkGray))
                                     }
-                                    .tint(Color(uiColor: .darkGray))
                                 }
                         } header: {
                             if groups.count > 1, index == 0 {
@@ -166,20 +174,11 @@ struct ServerListView: View {
         .contentMargins(.top, 12, for: .scrollContent)
         .navigationTitle("服务器")
         .toolbarTitleDisplayMode(.inlineLarge)
-        .toolbarTitleMenu {
-            if app.instances.count > 1 {
-                ForEach(app.instances) { instance in
-                    Button {
-                        app.select(instance.id)
-                    } label: {
-                        if instance.id == model.instance.id {
-                            Label(instance.name, systemImage: "checkmark")
-                        } else {
-                            Text(instance.name)
-                        }
-                    }
-                }
-            }
+        .panelSwitcher()
+        // 长按菜单里的“复制 IP”要用管理接口里的 IP，不等用户先去一趟“后台”
+        .task(id: model.hasLoaded) {
+            guard model.hasLoaded else { return }
+            await app.admin(for: model.instance).loadIfNeeded()
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -296,7 +295,7 @@ extension ServerListView {
             } label: {
                 Label("编辑服务器", systemImage: "slider.horizontal.3")
             }
-            if let ip = app.admin(for: model.instance).client(entry.id)?.ipv4, !ip.isEmpty {
+            if let ip = app.admin(for: model.instance).client(entry.id)?.address {
                 Button {
                     UIPasteboard.general.string = ip
                 } label: {
@@ -687,5 +686,55 @@ extension DashboardModel.Entry {
         status.netIn = 1024
         status.netOut = 1024
         return DashboardModel.Entry(node: node, status: status)
+    }
+}
+
+// MARK: - 切换面板
+
+extension View {
+    /// 多个面板时：点标题切换面板；iOS 26 起标题下面写着当前是哪个面板，不用点开才知道。
+    func panelSwitcher() -> some View {
+        modifier(PanelSwitcher())
+    }
+}
+
+private struct PanelSwitcher: ViewModifier {
+    @Environment(AppModel.self) private var app
+
+    func body(content: Content) -> some View {
+        let switchable = app.instances.count > 1
+        content
+            .toolbarTitleMenu {
+                if switchable {
+                    ForEach(app.instances) { instance in
+                        Button {
+                            app.select(instance.id)
+                        } label: {
+                            if instance.id == app.selected?.id {
+                                Label(instance.name, systemImage: "checkmark")
+                            } else {
+                                Text(instance.name)
+                            }
+                        }
+                    }
+                }
+            }
+            .modifier(PanelSubtitle(name: switchable ? app.selected?.name : nil))
+    }
+}
+
+private struct PanelSubtitle: ViewModifier {
+    var name: String?
+
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *), let name {
+            content.navigationSubtitle(name)
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
     }
 }

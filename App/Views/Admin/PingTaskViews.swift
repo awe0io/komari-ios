@@ -197,7 +197,7 @@ struct PingTaskEditorView: View {
             } footer: {
                 if !isAdding, !task.isValid {
                     Text("名称和目标不能为空，填好之前不会保存。")
-                        .foregroundStyle(Palette.danger)
+                        .foregroundStyle(Palette.dangerText)
                 } else {
                     Text(targetHint)
                 }

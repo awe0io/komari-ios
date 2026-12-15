@@ -230,3 +230,51 @@ final class DownloadsTests: XCTestCase {
         try FileManager.default.removeItem(at: outside)
     }
 }
+
+final class ChartThinningTests: XCTestCase {
+    private func series(_ values: [Double], name: String = "CPU", segment: Int = 0) -> [ChartPoint] {
+        values.enumerated().map { ChartPoint(time: Date(timeIntervalSince1970: Double($0.offset)), value: $0.element, series: name, segment: segment) }
+    }
+
+    func testKeepsShortPeak() {
+        var values = Array(repeating: 5.0, count: 5000)
+        values[2_345] = 100
+        let thinned = thinPreservingPeaks(series(values), limit: 360)
+        XCTAssertLessThanOrEqual(thinned.count, 362)
+        XCTAssertEqual(thinned.map(\.value).max(), 100, "短暂的峰值要留着")
+        XCTAssertEqual(thinned.first?.time, Date(timeIntervalSince1970: 0))
+        XCTAssertEqual(thinned.last?.time, Date(timeIntervalSince1970: 4_999))
+        XCTAssertEqual(thinned.map(\.time), thinned.map(\.time).sorted(), "时间顺序不变")
+    }
+
+    func testKeepsSeriesTogether() {
+        let points = zip(series((0..<1000).map { Double($0 % 7) }, name: "下载"),
+                         series((0..<1000).map { Double($0 % 5) }, name: "上传"))
+            .flatMap { [$0, $1] }
+        let thinned = thinPreservingPeaks(points, limit: 200)
+        XCTAssertEqual(Set(thinned.map(\.series)), ["下载", "上传"])
+        XCTAssertLessThanOrEqual(Set(thinned.map(\.time)).count, 202)
+        // 留下的每个时刻两条线都在，按住图表时两个数值都能看到
+        for time in Set(thinned.map(\.time)) {
+            XCTAssertEqual(thinned.filter { $0.time == time }.count, 2)
+        }
+    }
+
+    func testFrequentLossStaysBounded() {
+        // 成功、成功、丢包反复出现：上万段也不能超出上限
+        var points: [ChartPoint] = []
+        var segment = 0
+        for i in 0..<30_000 {
+            if i % 3 == 2 { segment += 1; continue }
+            points.append(ChartPoint(time: Date(timeIntervalSince1970: Double(i)), value: Double(i % 11), series: "延迟", segment: segment))
+        }
+        let thinned = thinPreservingPeaks(points, limit: 360)
+        XCTAssertLessThanOrEqual(thinned.count, 362)
+        XCTAssertGreaterThan(Set(thinned.map(\.segment)).count, 1, "段号跟着点走，断开的地方还在")
+    }
+
+    func testSmallInputUntouched() {
+        let points = series([1, 2, 3])
+        XCTAssertEqual(thinPreservingPeaks(points, limit: 360), points)
+    }
+}

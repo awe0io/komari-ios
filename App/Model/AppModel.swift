@@ -187,7 +187,16 @@ final class AppModel {
     private func finishPendingDeletion() {
         purgeTask?.cancel()
         purgeTask = nil
-        pendingDeletion?.removeSecrets()
+        if let deleted = pendingDeletion {
+            deleted.removeSecrets()
+            // 这个面板的服务器图标、置顶也一起删掉
+            let prefix = "\(deleted.id.uuidString)."
+            let kept = serverStyles.filter { !$0.key.hasPrefix(prefix) }
+            if kept.count != serverStyles.count {
+                serverStyles = kept
+                saveStyles()
+            }
+        }
         pendingDeletion = nil
     }
 
@@ -216,11 +225,15 @@ final class AppModel {
     func setStyle(_ style: ServerStyle, for uuid: String, in instance: Instance) {
         let key = "\(instance.id.uuidString).\(uuid)"
         serverStyles[key] = style.isDefault ? nil : style
+        saveStyles()
+        lastSnapshotAt = .distantPast
+    }
+
+    private func saveStyles() {
         guard !isDemo else { return }
         if let data = try? JSONEncoder().encode(serverStyles) {
             defaults.set(data, forKey: Self.stylesKey)
         }
-        lastSnapshotAt = .distantPast
     }
 
     private func save() {

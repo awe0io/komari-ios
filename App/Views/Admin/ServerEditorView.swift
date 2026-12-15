@@ -275,7 +275,7 @@ struct ServerEditorView: View {
             if admin.notificationsUnavailable {
                 Text("没能取到这台的离线通知设置，下拉管理页刷新后再改。")
             } else {
-                Text("掉线超过宽限期才通知，通知渠道在网页后台设置。")
+                Text("掉线超过宽限期才通知，通知渠道在“后台 → 通知”里设置。")
             }
         }
     }
