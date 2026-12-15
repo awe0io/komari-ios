@@ -13,6 +13,9 @@ concurrency:
   group: plugin-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   e2e:
     name: 插件端到端测试

@@ -83,15 +83,17 @@ jobs:
             release=true
             if [ "$EVENT" = schedule ]; then
               # 晚上的定时发版：自上一个正式版以来进包的东西没改动就不发（测试、运维脚本和文档不算）
-              latest=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-pre-releases --exclude-drafts --limit 1 --json tagName -q '.[0].tagName' || true)
-              if [ -n "$latest" ] && git diff --quiet "$latest" HEAD -- App Shared Widgets Packages plugin project.yml scripts/fetch-ghostty.sh scripts/altstore-source.py ':(exclude)*.md'; then
+              # 查不到（接口出错）就停下：当成“从没发过版”会跳过比较直接发包
+              latest=$(scripts/latest-release.sh)
+              if [ -n "$latest" ] && git diff --quiet "$latest" HEAD -- App Shared Widgets Packages plugin project.yml scripts/fetch-ghostty.sh scripts/altstore-source.py ':(exclude)*.md' ':(exclude)Packages/KomariKit/Tests/**'; then
                 echo "自 $latest 以来没有改动"
                 release=false
               fi
             fi
             if [ "$release" = true ]; then build=true ipa=true; fi
           fi
-          echo "build=$build ipa=$ipa release=$release preview=$preview screenshots=$screenshots"
+          # rerun-stranded.sh 认这一行判断这轮是不是发版，改格式时一起改
+          echo "这轮计划：build=$build ipa=$ipa release=$release preview=$preview screenshots=$screenshots"
           {
             echo "build=$build"
             echo "ipa=$ipa"
@@ -108,8 +110,9 @@ jobs:
     # xcode-27 镜像：用 iOS 27 SDK 链接。旧 SDK 链接的包在 iOS 27 上右滑返回时大标题一开始就消失。
     runs-on: ${{ vars.MAC_RUNNER || 'xcode-27' }}
     timeout-minutes: 60
+    # 只读：发版拆到下面的 release（Linux），要等单元测试也过了才发
     permissions:
-      contents: write
+      contents: read
     outputs:
       version: ${{ steps.version.outputs.version }}
     env:
@@ -125,9 +128,12 @@ jobs:
         # 以最新一个 Release 的版本为准；还没有 Release 时用 project.yml 里的 MARKETING_VERSION。
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ needs.plan.outputs.release }}
         run: |
+          set -euo pipefail
           base=$(sed -nE 's/^ *MARKETING_VERSION: *"?([^"]+)"?/\1/p' project.yml | head -1)
-          latest=$(gh release list --exclude-pre-releases --exclude-drafts --limit 1 --json tagName -q '.[0].tagName' 2>/dev/null || true)
+          # 发版时接口出错就停下，不退回 project.yml 里的版本（那样版本号会倒退）；PR 编译、截图只是显示用，查不到不要紧
+          latest=$(scripts/latest-release.sh) || { [ "$RELEASE" != true ] || exit 1; latest=""; }
           if [ -z "$latest" ]; then
             version="$base"
           else
@@ -205,28 +211,6 @@ jobs:
           name: Komari-unsigned-ipa
           path: build/Komari-unsigned.ipa
 
-      - name: 发布 Release
-        # 晚上的定时发版，或在 main 上手动运行
-        if: needs.plan.outputs.release == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BUILD: ${{ github.run_number }}
-        run: |
-          version="$VERSION"
-          ipa="build/Komari-${version}-${BUILD}-unsigned.ipa"
-          cp build/Komari-unsigned.ipa "$ipa"
-          # 面板插件“Komari App 扫码绑定”一起发，在面板后台上传这个 zip 安装
-          (cd plugin/komari-app && zip -qr ../../build/komari-app-plugin.zip .)
-          # SideStore / AltStore 软件源：地址固定指向最新 Release 的 apps.json，用户加一次就能自动收到新版
-          tag="v${version}-build.${BUILD}"
-          python3 scripts/altstore-source.py build/Komari.xcarchive/Products/Applications/Komari.app \
-            "$version" "$BUILD" "https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/$(basename "$ipa")" \
-            "$ipa" build/apps.json
-          gh release create "$tag" "$ipa" build/komari-app-plugin.zip build/apps.json \
-            --target "$GITHUB_SHA" \
-            --title "Komari ${version}（构建 ${BUILD}）" \
-            --notes "main 分支 ${GITHUB_SHA::7} 自动构建的未签名 IPA，用 AltStore、SideStore 等自签工具安装。在 SideStore / AltStore 里添加软件源 https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/apps.json ，以后有新版会自动提醒。komari-app-plugin.zip 是面板插件，在面板后台的插件页上传安装后就能扫码添加。"
-
       - name: 截图（演示数据）
         # 只手动跑。构建机偶尔慢得反常（模拟器开机十几分钟），截图单独限时；页面多了，给 25 分钟
         # 填了 shots 就只截这些编号（慢的时候一张要一分多钟），空着就全截
@@ -283,6 +267,54 @@ jobs:
           name: kit-tests-log
           path: kit-tests.log
           if-no-files-found: ignore
+
+  release:
+    name: 发布 Release
+    # 晚上的定时发版，或在 main 上手动运行。编译和单元测试都过了才发
+    needs: [plan, build, kit-tests]
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD: ${{ github.run_number }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Komari-unsigned-ipa
+          path: build
+      - name: 发布 Release
+        run: |
+          set -euo pipefail
+          version="$VERSION"
+          # 发之前再查一次：这期间别的一轮已经发了同一个或更新的版本，就不发（版本号只增不减）
+          latest=$(scripts/latest-release.sh)
+          if [ -n "$latest" ]; then
+            v="${latest#v}"; v="${v%%-build*}"
+            if [ "$(printf '%s\n%s\n' "$v" "$version" | sort -V | tail -1)" != "$version" ] || [ "$v" = "$version" ]; then
+              echo "::error::这次的版本 $version 不比最新正式版 $latest 新，不发"
+              exit 1
+            fi
+          fi
+          ipa="build/Komari-${version}-${BUILD}-unsigned.ipa"
+          cp build/Komari-unsigned.ipa "$ipa"
+          # 软件源要读打好的 Info.plist
+          unzip -q build/Komari-unsigned.ipa 'Payload/Komari.app/Info.plist' -d build/unpacked
+          # 面板插件“Komari App 扫码绑定”一起发，在面板后台上传这个 zip 安装
+          (cd plugin/komari-app && zip -qr ../../build/komari-app-plugin.zip .)
+          # SideStore / AltStore 软件源：地址固定指向最新 Release 的 apps.json，用户加一次就能自动收到新版
+          tag="v${version}-build.${BUILD}"
+          python3 scripts/altstore-source.py build/unpacked/Payload/Komari.app \
+            "$version" "$BUILD" "https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/$(basename "$ipa")" \
+            "$ipa" build/apps.json
+          gh release create "$tag" "$ipa" build/komari-app-plugin.zip build/apps.json \
+            --target "$GITHUB_SHA" \
+            --title "Komari ${version}（构建 ${BUILD}）" \
+            --notes "main 分支 ${GITHUB_SHA::7} 自动构建的未签名 IPA，用 AltStore、SideStore 等自签工具安装。在 SideStore / AltStore 里添加软件源 https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/apps.json ，以后有新版会自动提醒。komari-app-plugin.zip 是面板插件，在面板后台的插件页上传安装后就能扫码添加。"
 
   preview:
     name: 预览包
