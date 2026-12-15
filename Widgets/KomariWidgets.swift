@@ -154,6 +154,8 @@ struct ExecLiveActivity: Widget {
                             .font(.system(size: 13, design: .monospaced))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
+                            // 命令里常带密码、令牌：锁着屏时打码
+                            .privacySensitive()
                         ProgressView(value: Double(state.finished), total: Double(max(state.total, 1)))
                             .tint(ExecText.tint(state))
                     }
@@ -224,6 +226,8 @@ private struct ExecLockScreenView: View {
                     .font(.system(size: 13, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    // 命令里常带密码、令牌：锁着屏时打码
+                    .privacySensitive()
                 ProgressView(value: Double(state.finished), total: Double(max(state.total, 1)))
                     .tint(ExecText.tint(state))
             }

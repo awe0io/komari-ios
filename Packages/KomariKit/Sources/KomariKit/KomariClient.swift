@@ -40,8 +40,10 @@ public struct KomariClient: Sendable {
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         #if !canImport(FoundationNetworking)
         configuration.waitsForConnectivity = false  // Linux 上是只读的
-        #endif
+        return URLSession(configuration: configuration, delegate: RedirectGuard(), delegateQueue: nil)
+        #else
         return URLSession(configuration: configuration)
+        #endif
     }()
 
     // MARK: - 接口
@@ -241,8 +243,15 @@ public struct KomariClient: Sendable {
         guard (200..<300).contains(response.statusCode) else {
             throw errorFromBody(status: response.statusCode, data: raw)
         }
-        if let envelope = try? JSONDecoder.komari().decode(RestStatus.self, from: raw),
-           let status = envelope.status, status != "success" {
+        // 空响应算成功；有内容就必须是面板的 JSON。反向代理、登录网关返回 200 的网页时不能当成“成功”
+        guard !raw.allSatisfy({ [0x20, 0x09, 0x0A, 0x0D].contains($0) }) else { return }
+        let envelope: RestStatus
+        do {
+            envelope = try JSONDecoder.komari().decode(RestStatus.self, from: raw)
+        } catch {
+            throw Self.decodingFailure(error, data: raw)
+        }
+        if let status = envelope.status, status != "success" {
             throw KomariError.fromResponse(status: response.statusCode, message: envelope.message)
         }
     }
@@ -270,7 +279,13 @@ public struct KomariClient: Sendable {
 
     /// 写操作：成功时面板不返回内容。
     func rpcVoid(method: String, params: JSONValue = .object([:])) async throws {
-        _ = try await rpcCall(method: method, params: params)
+        let data = try await rpcCall(method: method, params: params)
+        // 必须是 JSON-RPC 的回应。代理、登录网关返回 200 的网页时不能当成“成功”
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              object["jsonrpc"] != nil || object.keys.contains("result")
+        else {
+            throw Self.decodingFailure(KomariError.decoding("不是 JSON-RPC 的回应"), data: data)
+        }
     }
 
     /// 发请求并把 JSON-RPC 错误转成 `KomariError`，返回原始响应体。
@@ -373,3 +388,38 @@ struct RPCFailure: Decodable {
 struct RPCSuccess<T: Decodable>: Decodable {
     var result: T
 }
+
+// MARK: - 重定向
+
+/// 跟随重定向时的凭据规则：请求里手动加的 `Cookie`、`Authorization` 只发给原来那台主机，
+/// 跳到别的主机、或者从 HTTPS 降到 HTTP 时去掉，免得面板被劫持或配错时把登录凭据送出去。
+enum RedirectPolicy {
+    static func sanitize(_ request: URLRequest, from original: URL?) -> URLRequest {
+        guard let original, let target = request.url else { return strip(request) }
+        let sameHost = bare(original.host) == bare(target.host) && !bare(target.host).isEmpty
+        let downgrade = original.scheme?.lowercased() == "https" && target.scheme?.lowercased() != "https"
+        return sameHost && !downgrade ? request : strip(request)
+    }
+
+    private static func strip(_ request: URLRequest) -> URLRequest {
+        var request = request
+        request.setValue(nil, forHTTPHeaderField: "Cookie")
+        request.setValue(nil, forHTTPHeaderField: "Authorization")
+        return request
+    }
+
+    private static func bare(_ host: String?) -> String {
+        var text = (host ?? "").lowercased()
+        if text.hasPrefix("["), text.hasSuffix("]") { text = String(text.dropFirst().dropLast()) }
+        return text
+    }
+}
+
+#if !canImport(FoundationNetworking)
+final class RedirectGuard: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? {
+        RedirectPolicy.sanitize(request, from: task.originalRequest?.url ?? response.url)
+    }
+}
+#endif

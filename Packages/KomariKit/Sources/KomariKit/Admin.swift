@@ -93,7 +93,7 @@ public struct ManagedClient: Codable, Identifiable, Hashable, Sendable, CustomSt
 }
 
 /// 刚添加的服务器：面板分配的 UUID 和 agent 令牌。
-public struct NewClient: Codable, Hashable, Sendable, CustomStringConvertible {
+public struct NewClient: Codable, Hashable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     public var uuid: String
     public var token: String
 
@@ -103,6 +103,8 @@ public struct NewClient: Codable, Hashable, Sendable, CustomStringConvertible {
     }
 
     public var description: String { "NewClient(\(uuid))" }
+    /// `debugPrint`、`String(reflecting:)` 也不能带出令牌
+    public var debugDescription: String { description }
 }
 
 /// 服务器上可以在 App 里改的那些设置。

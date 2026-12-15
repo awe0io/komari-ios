@@ -31,9 +31,16 @@ public struct PairingLink: Hashable, Sendable, Identifiable {
               var url = URL(string: address), let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https", url.host != nil
         else { return nil }
-        // 面板地址只保留到路径，去掉末尾的斜杠
-        if url.absoluteString.hasSuffix("/"), let trimmed = URL(string: String(url.absoluteString.dropLast())) {
-            url = trimmed
+        // 面板地址只保留到路径：去掉查询、片段、账号密码和末尾的斜杠
+        if var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            parts.query = nil
+            parts.fragment = nil
+            parts.user = nil
+            parts.password = nil
+            var path = parts.percentEncodedPath
+            while path.hasSuffix("/") { path.removeLast() }
+            parts.percentEncodedPath = path
+            if let cleaned = parts.url { url = cleaned }
         }
         self.url = url
         self.code = code
@@ -43,12 +50,14 @@ public struct PairingLink: Hashable, Sendable, Identifiable {
 }
 
 /// 领取成功：这台手机专属的面板会话。
-public struct PairingClaim: Decodable, Hashable, Sendable, CustomStringConvertible {
+public struct PairingClaim: Decodable, Hashable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     public var sessionToken: String
     public var expiresAt: Date?
     public var sitename: String?
 
     public var description: String { "PairingClaim(\(sitename ?? "-"))" }
+    /// `debugPrint`、`String(reflecting:)` 也不能带出会话令牌
+    public var debugDescription: String { description }
 }
 
 private struct PairingFailure: Decodable {
