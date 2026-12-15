@@ -105,13 +105,17 @@ enum PanelWebSession {
     /// 准备好带登录态的网页数据。返回值表示网页那边是不是已经登录好了。
     static func prepare(_ dashboard: DashboardModel) async -> (WKWebsiteDataStore, signedIn: Bool) {
         let instance = dashboard.instance
+        // 记下这次准备的是哪个连接：编译规则、续登期间别的窗口（iPad）可能改了面板地址，
+        // 那时取到的会话是新面板的，不能种到旧地址的 Cookie 里
+        let connection = dashboard.connection
         let store = stores[instance.id] ?? .nonPersistent()
         stores[instance.id] = store
         await compileRules(for: instance.url)
         var credential = Credential.none
         if !dashboard.isDemo {
-            credential = await dashboard.authorizedClient().credential
+            credential = await dashboard.authorizedClient(connection: connection).credential
         }
+        guard connection == dashboard.connection else { return (store, false) }
         guard case .session(let token) = credential, let host = instance.url.host else {
             // 没有 App 的会话（比如 API Key 面板）：网页里自己登录的留着。
             // 换地址、换登录方式、换密钥时整份网页数据已经由 forget 丢掉了
