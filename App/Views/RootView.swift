@@ -79,7 +79,8 @@ struct RootView: View {
             }
         }
         .sheet(item: $openedLink) { link in
-            PairingView(link: link)
+            // 链接从别的 App、网页打开：先让用户确认地址再领会话
+            PairingView(link: link, confirm: !app.isDemo)
         }
         .fullScreenCover(isPresented: $demoScanning) {
             QRScannerView(demo: true) { _ in }

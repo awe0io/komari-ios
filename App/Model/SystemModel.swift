@@ -448,7 +448,7 @@ final class SystemModel {
         do {
             if isDemo {
                 try await Task.sleep(for: .seconds(0.8))
-                let url = FileManager.default.temporaryDirectory.appendingPathComponent("komari-backup-demo.zip")
+                let url = try Downloads.destination(for: "komari-backup-demo.zip")
                 try Data("demo".utf8).write(to: url)
                 return url
             }

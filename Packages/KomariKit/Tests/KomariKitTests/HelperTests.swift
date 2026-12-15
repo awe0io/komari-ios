@@ -198,3 +198,35 @@ final class HistoryTests: XCTestCase {
         XCTAssertEqual(LoadMetric.cpu.axisLabel(50), "50%")
     }
 }
+
+final class DownloadsTests: XCTestCase {
+    func testSafeName() {
+        XCTAssertEqual(Downloads.safeName("backup.zip"), "backup.zip")
+        XCTAssertEqual(Downloads.safeName("../../etc/passwd"), "passwd")
+        XCTAssertEqual(Downloads.safeName("..", fallback: "a.txt"), "a.txt")
+        XCTAssertEqual(Downloads.safeName(".", fallback: ".."), "download")
+        XCTAssertEqual(Downloads.safeName("C:\\Users\\a\\id_rsa"), "id_rsa")
+        XCTAssertEqual(Downloads.safeName("a\u{0}b\nc"), "abc")
+        XCTAssertEqual(Downloads.safeName("   "), "download")
+    }
+
+    func testDestinationStaysInside() throws {
+        for name in ["..", "../x", "/", "a/../../b", "ok.txt"] {
+            let url = try Downloads.destination(for: name)
+            let folder = url.deletingLastPathComponent()
+            XCTAssertEqual(folder.deletingLastPathComponent().standardizedFileURL.path, Downloads.root.standardizedFileURL.path, name)
+            Downloads.discard(url)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path), name)
+        }
+    }
+
+    func testDiscardIgnoresOutside() throws {
+        let outside = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        let file = outside.appendingPathComponent("keep.txt")
+        try Data("x".utf8).write(to: file)
+        Downloads.discard(file)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        try FileManager.default.removeItem(at: outside)
+    }
+}

@@ -502,6 +502,8 @@ struct DataManagementView: View {
         .sheet(item: $backup) { file in
             ShareSheet(url: file.url)
                 .presentationDetents([.medium, .large])
+                // 备份里有所有 agent token：分享完就删，别留在手机上
+                .onDisappear { Downloads.discard(file.url) }
         }
         .onAppear { if system.isDemo { LaunchOptions.signalReady() } }
     }

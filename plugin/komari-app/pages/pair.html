@@ -292,7 +292,13 @@
     var left = Math.max(0, Math.round((state.expires - Date.now()) / 1000));
     if (left <= 0) return expire();
     var m = Math.floor(left / 60), s = left % 60;
-    setStatus('<span class="pill"><span class="dot wait"></span>等待扫码 · ' + m + ":" + (s < 10 ? "0" : "") + s + ' 后失效</span>' +
+    var text = m + ":" + (s < 10 ? "0" : "") + s;
+    // 只改倒计时的字：每秒重建按钮，正好在跳秒时按下的“换一个”会丢掉
+    if ($("countdown")) {
+      $("countdown").textContent = text;
+      return;
+    }
+    setStatus('<span class="pill"><span class="dot wait"></span>等待扫码 · <span id="countdown">' + text + '</span> 后失效</span>' +
       '<button class="btn-soft" id="refresh">换一个</button>');
     $("refresh").onclick = newCode;
   }

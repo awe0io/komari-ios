@@ -386,7 +386,7 @@ extension KomariClient {
         }
     }
 
-    /// 下载到临时目录。文件名优先用面板给的。
+    /// 下载到 `Downloads` 下。文件名优先用面板给的。用完调 `Downloads.discard`。
     func download(path: String, query: [URLQueryItem], fallbackName: String) async throws -> URL {
         let request = makeRequest(endpoint(path, query: query))
         let temporary: URL
@@ -413,9 +413,7 @@ extension KomariClient {
             throw errorFromBody(status: http.statusCode, data: data)
         }
         let name = Self.filename(fromDisposition: http.value(forHTTPHeaderField: "Content-Disposition")) ?? fallbackName
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let destination = folder.appendingPathComponent(name.replacingOccurrences(of: "/", with: "_"))
+        let destination = try Downloads.destination(for: name, fallback: fallbackName)
         try FileManager.default.moveItem(at: temporary, to: destination)
         return destination
     }

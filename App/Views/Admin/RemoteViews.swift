@@ -303,6 +303,8 @@ struct FileBrowserView: View {
             }
         }
         .quickLookPreview($preview)
+        // 预览关掉就删：远程文件可能是私钥、配置
+        .onChange(of: preview) { old, _ in Downloads.discard(old) }
         .alert("新建文件夹", isPresented: $creatingFolder) {
             TextField("名称", text: $newName)
                 .autocorrectionDisabled()

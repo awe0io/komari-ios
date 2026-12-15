@@ -56,6 +56,8 @@ struct WebHint: Equatable {
 struct SharedItems: Identifiable {
     let id = UUID()
     var items: [Any]
+    /// 下载来的文件，分享面板关掉后删掉
+    var file: URL? = nil
 }
 
 private struct ActivitySheet: UIViewControllerRepresentable {
@@ -175,6 +177,8 @@ struct PanelWebView: View {
         .modifier(WebToolbar(state: state))
         .sheet(item: $state.sharing) { shared in
             ActivitySheet(items: shared.items)
+                // 下载的文件分享完就删，别留在手机上
+                .onDisappear { Downloads.discard(shared.file) }
                 .presentationDetents([.medium, .large])
         }
         .onChange(of: state.closeRequested) { _, close in
@@ -657,20 +661,7 @@ final class PanelWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, W
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
                   suggestedFilename: String) async -> URL? {
         // 每次下载单独一个文件夹，不会盖掉别的；文件名只取最后一段，带“../”的也跑不出这个文件夹
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("web-downloads", isDirectory: true)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        } catch {
-            return nil
-        }
-        var name = (suggestedFilename as NSString).lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
-        if name.isEmpty || name == "." || name == ".." { name = "download" }
-        let url = folder.appendingPathComponent(name, isDirectory: false)
-        guard url.standardizedFileURL.deletingLastPathComponent().path == folder.standardizedFileURL.path else {
-            return nil
-        }
+        guard let url = try? Downloads.destination(for: suggestedFilename) else { return nil }
         downloads[ObjectIdentifier(download)] = url
         return url
     }
@@ -678,11 +669,11 @@ final class PanelWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, W
     func downloadDidFinish(_ download: WKDownload) {
         guard let url = downloads.removeValue(forKey: ObjectIdentifier(download)) else { return }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        state.sharing = SharedItems(items: [url])
+        state.sharing = SharedItems(items: [url], file: url)
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
-        downloads.removeValue(forKey: ObjectIdentifier(download))
+        Downloads.discard(downloads.removeValue(forKey: ObjectIdentifier(download)))
         // 页面本身还好好的，不盖成出错页，顶上提示一下
         state.hint = WebHint(symbol: "arrow.down.circle", message: "下载失败：\(error.localizedDescription)")
     }

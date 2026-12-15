@@ -132,8 +132,17 @@ final class AppModel {
         return instance
     }
 
-    private static func samePanel(_ a: URL, _ b: URL) -> Bool {
-        a.host?.lowercased() == b.host?.lowercased() && a.port == b.port && a.path == b.path
+    /// 这个地址的面板已经添加过了吗（扫码绑定会改用新会话，不重复添加）。
+    func hasPanel(at url: URL) -> Bool {
+        instances.contains { Self.samePanel($0.url, url) }
+    }
+
+    /// `existing` 是已经添加的面板地址。http 可以升级成 https，反过来不行：
+    /// 不能凭一个 http 链接把已有的 https 面板改成明文连接。
+    private static func samePanel(_ existing: URL, _ link: URL) -> Bool {
+        let from = existing.scheme?.lowercased(), to = link.scheme?.lowercased()
+        guard from == to || (from == "http" && to == "https") else { return false }
+        return existing.host?.lowercased() == link.host?.lowercased() && existing.port == link.port && existing.path == link.path
     }
 
     /// 在面板“已绑定的手机”里显示的名字。
