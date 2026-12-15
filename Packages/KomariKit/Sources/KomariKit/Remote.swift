@@ -161,7 +161,11 @@ public extension KomariClient {
         configuration.httpCookieStorage = nil
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        #if !canImport(FoundationNetworking)
+        return URLSession(configuration: configuration, delegate: RedirectGuard(), delegateQueue: nil)
+        #else
         return URLSession(configuration: configuration)
+        #endif
     }()
 
     // MARK: 账号

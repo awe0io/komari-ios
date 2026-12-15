@@ -294,17 +294,31 @@ public struct PluginPage: Decodable, Identifiable, Hashable, Sendable {
         if type == "redirect" {
             guard let path = url?.trimmingCharacters(in: .whitespaces), path.hasPrefix("/"), !path.hasPrefix("//"),
                   !path.contains("\\") else { return nil }
-            // 和面板一样不认“..”：面板装在子路径下时不能借它跳出去
+            // 和面板一样不认“..”：面板装在子路径下时不能借它跳出去。
+            // PanelWeb.url 会原样保留“%xx”，所以按解码后的再查一遍（%2e%2e、%2f、%5c）
             let route = path.split(whereSeparator: { $0 == "?" || $0 == "#" }).first.map(String.init) ?? path
-            guard !route.split(separator: "/").contains("..") else { return nil }
+            guard !Self.escapes(route) else { return nil }
             return PanelWeb.url(panel, path: path)
         }
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_."))
         guard !short.isEmpty, short != ".", short != "..", short.unicodeScalars.allSatisfy(allowed.contains),
-              let file = file?.trimmingCharacters(in: .whitespaces), !file.isEmpty, !file.contains("\\"),
-              !file.split(separator: "/").contains("..") else { return nil }
+              let file = file?.trimmingCharacters(in: .whitespaces), !file.isEmpty,
+              !Self.escapes(file) else { return nil }
         let trimmed = file.hasPrefix("/") ? String(file.dropFirst()) : file
         return PanelWeb.url(panel, path: "/api/admin/plugin/\(short)/\(trimmed)")
+    }
+
+    /// 路径能不能跑出所在目录：带反斜杠，或者有“..”段。百分号转义一层层解开再看（%252e 解两次才是“.”）。
+    static func escapes(_ path: String) -> Bool {
+        var current = path
+        for _ in 0..<4 {
+            if current.contains("\\") || current.split(separator: "/").contains("..") { return true }
+            guard let decoded = current.removingPercentEncoding else { return true }
+            if decoded == current { return false }
+            current = decoded
+        }
+        // 转义套了太多层，不像正常路径
+        return true
     }
 }
 

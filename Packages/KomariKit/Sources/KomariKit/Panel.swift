@@ -101,7 +101,7 @@ public struct NotificationChannel: Decodable, Identifiable, Hashable, Sendable {
 // MARK: - 登录设备
 
 /// 一次登录。`session` 是会话令牌，只用来让它下线：不显示、不打日志。
-public struct LoginSession: Decodable, Identifiable, Hashable, Sendable, CustomStringConvertible {
+public struct LoginSession: Decodable, Identifiable, Hashable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     public var id: String { session }
 
     public var session: String
@@ -125,6 +125,8 @@ public struct LoginSession: Decodable, Identifiable, Hashable, Sendable, CustomS
     }
 
     public var description: String { "LoginSession(\(device), \(lastIP))" }
+    /// `debugPrint`、`String(reflecting:)` 也不能带出会话令牌
+    public var debugDescription: String { description }
 
     public var lastIP: String {
         let latest = (latestIp ?? "").trimmingCharacters(in: .whitespaces)
