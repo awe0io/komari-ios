@@ -323,8 +323,8 @@ final class PanelModel {
     func exec(command: String, clients: [String], twoFactorCode: String? = nil) async -> ExecOutcome {
         let command = command.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !command.isEmpty, !clients.isEmpty else { return .failed }
-        pollTask?.cancel()
         if isDemo {
+            pollTask?.cancel()
             run = ExecRun(command: command, clients: clients, taskId: "demo", isPolling: true)
             pollTask = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(0.8))
@@ -336,6 +336,8 @@ final class PanelModel {
         }
         do {
             let started = try await dashboard.authorizedClient().exec(command: command, clients: clients, twoFactorCode: twoFactorCode)
+            // 新命令确实发出去了才停掉上一条的轮询；发不出去（要验证码、失败）时上一条照常跑完、收尾
+            pollTask?.cancel()
             run = ExecRun(command: command, clients: clients, taskId: started.taskId, isPolling: true)
             startActivity(command: command, total: clients.count)
             poll(taskId: started.taskId)
@@ -359,24 +361,34 @@ final class PanelModel {
     /// 每秒问一次结果，全部跑完或过了 2 分钟就停。
     private func poll(taskId: String) {
         endBackgroundTask()
-        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "exec") { [weak self] in
-            // 系统在主线程上调这个回调。后台时间到了，App 随时会被挂起，先把实时活动收尾，别一直显示“正在执行”
-            MainActor.assumeIsolated {
+        // 文档说系统在主线程上调到期回调，但实际有在别的线程调的报告：不能用 MainActor.assumeIsolated 硬断言。
+        // 回调是非隔离的闭包，在主线程就当场收尾（系统要求回调返回前结束后台任务），不在就切回主线程。
+        let expire: @Sendable () -> Void = { [weak self] in
+            let finish: @MainActor @Sendable () -> Void = {
                 self?.updateActivity(ending: true)
                 self?.endBackgroundTask()
             }
+            if Thread.isMainThread {
+                MainActor.assumeIsolated(finish)
+            } else {
+                DispatchQueue.main.async(execute: finish)
+            }
         }
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "exec", expirationHandler: expire)
         pollTask = Task { [weak self] in
-            let deadline = Date().addingTimeInterval(120)
+            let deadline = Date().addingTimeInterval(Self.pollLimit)
             while !Task.isCancelled, Date() < deadline {
                 try? await Task.sleep(for: .seconds(1))
-                guard let self, !Task.isCancelled, self.run?.taskId == taskId else { return }
+                guard let self, !Task.isCancelled, self.run?.taskId == taskId else { break }
                 if let results = try? await self.dashboard.authorizedClient().execResults(taskId: taskId) {
+                    guard self.run?.taskId == taskId else { break }
                     for result in results { self.run?.results[result.client] = result }
                     self.updateActivity()
                 }
                 if self.run?.isFinished == true { break }
             }
+            // 不管怎么退出（跑完、超时、被新命令取消），只要这条还是当前命令就收尾；
+            // 被新命令顶掉时，新命令的 startActivity / poll 已经结束了旧的实时活动和后台任务
             guard let self, self.run?.taskId == taskId else { return }
             self.run?.isPolling = false
             self.updateActivity(ending: true)
@@ -384,6 +396,12 @@ final class PanelModel {
             await self.loadHistory()
         }
     }
+
+    /// 最多轮询这么久，实时活动的过期时间也按它定。
+    private static let pollLimit: TimeInterval = 120
+
+    /// App 被系统杀掉时来不及收尾，实时活动会一直停在“正在执行”：过了轮询上限再多留一会儿就算过期。
+    private static func staleDate() -> Date { Date().addingTimeInterval(pollLimit + 30) }
 
     // MARK: - 实时活动
 
@@ -403,18 +421,27 @@ final class PanelModel {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let attributes = ExecActivityAttributes(command: command, panelName: dashboard.title)
         let state = ExecActivityAttributes.ContentState(finished: 0, failed: 0, total: total, isDone: false)
-        activity = try? Activity.request(attributes: attributes, content: .init(state: state, staleDate: nil))
+        activity = try? Activity.request(attributes: attributes, content: .init(state: state, staleDate: Self.staleDate()))
     }
 
     private func updateActivity(ending: Bool = false) {
         guard let activity, let state = activityState(ending: ending) else { return }
-        let content = ActivityContent(state: state, staleDate: nil)
+        let content = ActivityContent(state: state, staleDate: state.isDone ? nil : Self.staleDate())
         if state.isDone {
             self.activity = nil
             // 跑完在锁屏上留一会儿，让人看到结果
             Task { await activity.end(content, dismissalPolicy: .after(Date().addingTimeInterval(5 * 60))) }
         } else {
             Task { await activity.update(content) }
+        }
+    }
+
+    /// 上次 App 被杀掉时残留的“正在执行”实时活动，启动时全部结束掉。
+    nonisolated static func endStaleActivities() {
+        let stale = Activity<ExecActivityAttributes>.activities
+        guard !stale.isEmpty else { return }
+        Task {
+            for activity in stale { await activity.end(nil, dismissalPolicy: .immediate) }
         }
     }
 

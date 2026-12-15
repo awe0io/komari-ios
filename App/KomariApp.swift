@@ -11,6 +11,8 @@ struct KomariApp: App {
     init() {
         // 上次没来得及删的下载（备份、远程文件）
         Downloads.clearAll()
+        // 上次被系统杀掉时没收尾的命令实时活动
+        PanelModel.endStaleActivities()
     }
 
     var body: some Scene {
