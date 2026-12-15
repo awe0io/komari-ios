@@ -63,7 +63,9 @@ final class VTTerminalViewport: UIView {
     }
 
     deinit {
-        reset()
+        // 析构时只放掉 C 句柄，别再要求重绘
+        syncTimeout?.cancel()
+        freeHandles()
     }
 
     func start() -> Bool {
@@ -113,6 +115,11 @@ final class VTTerminalViewport: UIView {
     func reset() {
         syncTimeout?.cancel()
         syncTimeout = nil
+        freeHandles()
+        setNeedsDisplay()
+    }
+
+    private func freeHandles() {
         if let mouseEvent { ghostty_mouse_event_free(mouseEvent) }
         if let mouseEncoder { ghostty_mouse_encoder_free(mouseEncoder) }
         if let cells { ghostty_render_state_row_cells_free(cells) }
@@ -126,7 +133,6 @@ final class VTTerminalViewport: UIView {
         state = nil
         terminal = nil
         grid = .zero
-        setNeedsDisplay()
     }
 
     func feed(_ data: Data) {

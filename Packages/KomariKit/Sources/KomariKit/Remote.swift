@@ -180,10 +180,19 @@ public extension KomariClient {
     // MARK: 终端
 
     /// 打开某台服务器终端的 WebSocket 请求。账号开了两步验证时要带验证码。
-    func terminalRequest(_ uuid: String, twoFactorCode: String? = nil) -> URLRequest {
+    ///
+    /// - `clientID`：这台手机这次打开终端的标识，重连时面板凭它认出是同一个浏览器，旧连接还没断干净也让接上。
+    /// - `requestID`：面板 `assigned` 消息给的会话编号。带上就是接回原来的 shell（面板保留 5 分钟），不用验证码。
+    func terminalRequest(_ uuid: String, twoFactorCode: String? = nil,
+                      clientID: String? = nil, requestID: String? = nil) -> URLRequest {
         var query: [URLQueryItem] = []
-        if let code = twoFactorCode?.trimmingCharacters(in: .whitespaces), !code.isEmpty {
+        if let requestID, !requestID.isEmpty {
+            query.append(URLQueryItem(name: "request_id", value: requestID))
+        } else if let code = twoFactorCode?.trimmingCharacters(in: .whitespaces), !code.isEmpty {
             query.append(URLQueryItem(name: "2fa_code", value: code))
+        }
+        if let clientID, !clientID.isEmpty {
+            query.append(URLQueryItem(name: "client_id", value: clientID))
         }
         let http = endpoint("api/admin/client/\(uuid)/terminal", query: query)
         var components = URLComponents(url: http, resolvingAgainstBaseURL: false)
@@ -191,10 +200,9 @@ public extension KomariClient {
         components?.scheme = secure ? "wss" : "ws"
         var request = makeRequest(components?.url ?? http)
         request.setValue(nil, forHTTPHeaderField: "Accept")
-        // 面板会校验 WebSocket 的 Origin，空的不让连
-        if let host = baseURL.host {
-            let port = baseURL.port.map { ":\($0)" } ?? ""
-            request.setValue("\(secure ? "https" : "http")://\(host)\(port)", forHTTPHeaderField: "Origin")
+        // 面板会校验 WebSocket 的 Origin，空的不让连。IPv6 地址要加方括号
+        if baseURL.host != nil {
+            request.setValue(PanelWeb.origin(baseURL), forHTTPHeaderField: "Origin")
         }
         request.timeoutInterval = 30
         return request

@@ -113,6 +113,11 @@ struct TerminalScreen: View {
             .task {
                 isActive = true
                 connection.onState = { state = $0 }
+                // 意外断线时接回原来的 shell：会话可能续过期，每次重新拿一次带登录状态的客户端
+                connection.makeReattachRequest = { [admin, uuid, clientID = connection.clientID] requestID in
+                    let api = await admin.dashboard.authorizedClient()
+                    return api.terminalRequest(uuid, clientID: clientID, requestID: requestID)
+                }
                 await start()
             }
             .onAppear { isActive = true }
@@ -204,7 +209,8 @@ struct TerminalScreen: View {
         }
         // 已经离开页面就别再开一个看不见的远程 shell
         guard isActive, !Task.isCancelled else { return }
-        connection.connect(api.terminalRequest(uuid, twoFactorCode: trimmed.isEmpty ? nil : trimmed))
+        connection.connect(api.terminalRequest(uuid, twoFactorCode: trimmed.isEmpty ? nil : trimmed,
+                                               clientID: connection.clientID))
         code = ""
     }
 }
