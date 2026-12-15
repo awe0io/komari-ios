@@ -74,9 +74,9 @@ jobs:
           else
             release=true
             if [ "$EVENT" = schedule ]; then
-              # 晚上的定时发版：自上一个正式版以来 App 没改动就不发
+              # 晚上的定时发版：自上一个正式版以来进包的东西没改动就不发（测试、运维脚本和文档不算）
               latest=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-pre-releases --exclude-drafts --limit 1 --json tagName -q '.[0].tagName' || true)
-              if [ -n "$latest" ] && git diff --quiet "$latest" HEAD -- . ':(exclude)*.md' ':(exclude).github'; then
+              if [ -n "$latest" ] && git diff --quiet "$latest" HEAD -- App Shared Widgets Packages plugin project.yml scripts/fetch-ghostty.sh scripts/altstore-source.py ':(exclude)*.md'; then
                 echo "自 $latest 以来没有改动"
                 release=false
               fi
@@ -153,14 +153,16 @@ jobs:
       - name: 生成 Xcode 工程
         run: |
           # 直接下官方发布包，不走 brew：mac 机器上 brew 时不时报“沙盒里检查不了文件”
+          # 钉死哈希：发布包被换掉就停下，不在有写权限的机器上跑来路不明的二进制
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen.zip" \
             https://github.com/yonaskolb/XcodeGen/releases/download/2.46.0/xcodegen.zip
+          echo "4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
           "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
 
       - name: 编译（模拟器）
-        # 只打包时（发版）不用：打包本身就编译了一遍
-        if: needs.plan.outputs.release != 'true'
+        # 要打包时（发版、PR 预览包）不用：打包本身就完整编译了一遍，省一次 mac 时间
+        if: needs.plan.outputs.ipa != 'true'
         run: |
           set -o pipefail
           xcodebuild -project Komari.xcodeproj -scheme Komari -configuration Debug \

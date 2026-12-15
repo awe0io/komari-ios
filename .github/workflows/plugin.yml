@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
+      # 升级时一起改下面 sha256sum 那行的哈希
       KOMARI_VERSION: "1.6.2"
     steps:
       - uses: actions/checkout@v4
@@ -32,6 +33,7 @@ jobs:
       - name: 准备 Komari 和浏览器
         run: |
           curl -fsSL -o build/komari "https://github.com/komari-monitor/komari/releases/download/${KOMARI_VERSION}/komari-linux-amd64"
+          echo "dab1a00dd273fc741795e18a2fdf4fe1b3b057478110911084abbe6929829bb2  build/komari" | sha256sum -c -
           chmod +x build/komari
           npm install --no-save --no-audit --no-fund playwright@1.49.1
           npx playwright install --with-deps chromium
