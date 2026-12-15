@@ -51,6 +51,8 @@ struct StatusConfiguration: WidgetConfigurationIntent {
 struct StatusEntry: TimelineEntry {
     var date: Date
     var snapshot: PanelSnapshot?
+    /// 编辑小组件时选的面板；还没有它的快照时，点小组件也要打开它
+    var panelID: String?
 }
 
 struct StatusProvider: AppIntentTimelineProvider {
@@ -60,12 +62,14 @@ struct StatusProvider: AppIntentTimelineProvider {
 
     func snapshot(for configuration: StatusConfiguration, in context: Context) async -> StatusEntry {
         let snapshot = SnapshotStore.load(panel: configuration.panel?.id)
-        return StatusEntry(date: Date(), snapshot: context.isPreview ? (snapshot ?? .preview) : snapshot)
+        return StatusEntry(date: Date(), snapshot: context.isPreview ? (snapshot ?? .preview) : snapshot,
+                           panelID: configuration.panel?.id)
     }
 
     func timeline(for configuration: StatusConfiguration, in context: Context) async -> Timeline<StatusEntry> {
         // 数据来自 App 写的快照；App 在前台刷新和后台刷新时都会让小组件重新读
-        let entry = StatusEntry(date: Date(), snapshot: SnapshotStore.load(panel: configuration.panel?.id))
+        let entry = StatusEntry(date: Date(), snapshot: SnapshotStore.load(panel: configuration.panel?.id),
+                                panelID: configuration.panel?.id)
         return Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(30 * 60)))
     }
 }
@@ -96,7 +100,7 @@ struct StatusWidgetView: View {
             }
         }
         // 点空白处打开这个面板的首页；中号、大号里点某台服务器直达它的详情
-        .widgetURL(DeepLink.panel(entry.snapshot?.panelID).url)
+        .widgetURL(DeepLink.panel(entry.snapshot?.panelID ?? entry.panelID).url)
         .containerBackground(for: .widget) {
             Color(uiColor: .systemBackground)
         }
