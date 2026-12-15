@@ -127,6 +127,8 @@ struct RootView: View {
                     } else {
                         ContentUnavailableView("选一台服务器", systemImage: "server.rack",
                                                description: Text("点左边的服务器，在这里看详情。"))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Palette.background)
                     }
                 }
             }
