@@ -24,7 +24,7 @@ Komari 服务器监控的原生 SwiftUI iOS 客户端（iOS 17+）。Claude Code
   - 动效、手感这类截图看不出的改动：PR 描述写好 `## 要试`（在哪个页面、做什么操作、应该看到什么），打上标签；包好了把链接和清单一起发给用户，用户回“#71 行、#68 不行”，行的再合并。旧的单个预览包 `pr-<编号>` 由 `preview-cleanup.yml` 在 PR 关掉时删掉。
 - `pr-size.yml` 按改动行数给 PR 打 `size/XS`…`size/XL` 标签。
 - 仓库没开自动合并，也没有必需检查：`gh pr merge --auto` 会不等检查立刻合并。等 `gh pr checks` 全绿、Codex 审查的评论也处理完（见全局规则）再 `gh pr merge --squash`。
-- 攒着发版：合并不打包。每天日本时间 21:00 定时跑一轮，main 上自上一个正式版以来有改动（不算文档和工作流）才打未签名 IPA、发 GitHub Release；用户要马上出版就 `gh workflow run build.yml --ref main`。Release 一出来就把下载链接发给用户。
+- 攒着发版：合并不打包。每天日本时间 21:00 定时跑一轮，main 上自上一个正式版以来有改动（不算文档和工作流）才打未签名 IPA，编译和 KomariKit 单元测试都过了才由 Linux 上的 `release` 任务发 GitHub Release（查最新正式版出错就停，不退回初始版本号）；用户要马上出版就 `gh workflow run build.yml --ref main`。Release 一出来就把下载链接发给用户。
 - 截图用演示数据：启动参数 `-demo -demo-screen <页面>`，页面就绪后调 `LaunchOptions.signalReady()`。新页面要在 `LaunchOptions.Screen`、`AdminRoute.demoPath` 登记，并在 `scripts/screenshots.sh` 加一行。用 `gh run download` 取截图来看。
 - mac 机器常排队：任务一步没跑就以 cancelled / abandoned 结束是没分到机器，`rerun-stranded.yml` 会在 Linux 上自动重跑（`scripts/rerun-stranded.sh`），一般不用手动。同一分支推新提交会自动取消旧的那轮。
 - mac 任务默认跑在 `xcode-27` 镜像（iOS 27 SDK）。别退回 `macos-26`：旧 SDK 链接的包在 iOS 27 上右滑返回时大标题一开始就消失。

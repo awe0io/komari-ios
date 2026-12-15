@@ -15,7 +15,9 @@
 # main has changed its workflows since (GITHUB_TOKEN gets HTTP 403). It
 # dispatches the workflow on the branch instead, so main's newest commit,
 # which holds the stranded one's changes, builds and releases, and it
-# follows that run.
+# follows that run. Only a run whose plan said release=true: a dispatch
+# carries no inputs, so redispatching a screenshot run on main would
+# publish a release nobody asked for. Any other run is rerun as it was.
 #
 #   GH_TOKEN=... GITHUB_REPOSITORY=owner/repo scripts/rerun-stranded.sh <run id>
 set -euo pipefail
@@ -77,7 +79,21 @@ while :; do
         exit 1
     fi
 
+    # Whether the stranded run meant to release: its Plan job prints
+    # "这轮计划：build=... ipa=... release=true ...". The log also echoes the
+    # script itself, whose line reads release=$release, so match the values.
+    # Unknown counts as no (rerun as it was).
+    releasing=false
     if [ "$branch" = "$default" ] && [ "$tip" != "$sha" ]; then
+        plan=$(gh api "repos/$repo/actions/runs/$run/attempts/$attempt/jobs" \
+            --jq '.jobs[] | select(.name == "Plan") | .id' | head -1)
+        if [ -n "$plan" ] && gh api "repos/$repo/actions/jobs/$plan/logs" 2>/dev/null |
+            grep -Eq '这轮计划：build=[a-z]+ ipa=[a-z]+ release=true'; then
+            releasing=true
+        fi
+    fi
+
+    if [ "$releasing" = true ]; then
         echo "run $run attempt $attempt: no machine for ${stranded[*]}, and $branch has moved on: running the workflow on $branch's newest commit"
         since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
         gh workflow run "$workflow" -R "$repo" --ref "$branch"
