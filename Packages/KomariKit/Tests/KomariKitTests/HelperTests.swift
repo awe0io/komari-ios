@@ -228,6 +228,9 @@ final class DownloadsTests: XCTestCase {
         Downloads.discard(file)
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
         try FileManager.default.removeItem(at: outside)
+    }
+}
+
 final class ChartThinningTests: XCTestCase {
     private func series(_ values: [Double], name: String = "CPU", segment: Int = 0) -> [ChartPoint] {
         values.enumerated().map { ChartPoint(time: Date(timeIntervalSince1970: Double($0.offset)), value: $0.element, series: name, segment: segment) }
