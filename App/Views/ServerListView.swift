@@ -10,6 +10,9 @@ struct ServerListView: View {
     var onOpen: (String) -> Void = { _ in }
     /// 面板里还没有服务器时的“添加服务器”。
     var onAddServer: () -> Void = {}
+    /// iPad 两栏：点卡片在右边一栏打开详情（不推入），当前那台高亮。
+    var opensInPlace = false
+    var selectedID: String?
     var onRelogin: () -> Void
 
     @State private var query = ""
@@ -119,10 +122,15 @@ struct ServerListView: View {
                             ServerRow(entry: entry, style: style(entry))
                                 .background {
                                     // 整张卡片可点，不要系统行尾的箭头
-                                    NavigationLink(value: entry.node.uuid) { EmptyView() }
-                                        .opacity(0)
-                                        .accessibilityHidden(true)
+                                    if !opensInPlace {
+                                        NavigationLink(value: entry.node.uuid) { EmptyView() }
+                                            .opacity(0)
+                                            .accessibilityHidden(true)
+                                    }
                                 }
+                                .modifier(OpenInPlace(isOn: opensInPlace, isSelected: selectedID == entry.node.uuid) {
+                                    onOpen(entry.node.uuid)
+                                })
                                 // 透明的链接读屏点不到，给卡片本身一个打开详情的动作
                                 .accessibilityAction { onOpen(entry.node.uuid) }
                                 .contextMenu { menu(for: entry) }
@@ -736,5 +744,24 @@ private struct PanelSubtitle: ViewModifier {
         #else
         content
         #endif
+    }
+}
+
+/// iPad 两栏时的卡片：点一下在右边打开，选中的那张垫浅蓝底。
+private struct OpenInPlace: ViewModifier {
+    var isOn: Bool
+    var isSelected: Bool
+    var open: () -> Void
+
+    func body(content: Content) -> some View {
+        if isOn {
+            content
+                .contentShape(Rectangle())
+                .onTapGesture(perform: open)
+                .listRowBackground(isSelected ? Palette.accentSoft : Palette.surface)
+                .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        } else {
+            content
+        }
     }
 }

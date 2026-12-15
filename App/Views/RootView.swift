@@ -7,6 +7,7 @@ struct RootView: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @AppStorage(PrefKey.refreshInterval) private var interval = RefreshInterval.defaultValue
 
     /// 演示模式要截详情页时，一启动就停在详情页，不走推入动画（动画期间的滚动会被吞掉）。
@@ -26,16 +27,7 @@ struct RootView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            NavigationStack(path: $path) {
-                content
-                    .navigationDestination(for: String.self) { uuid in
-                        if let instance = app.selected {
-                            NodeDetailView(model: app.dashboard(for: instance), uuid: uuid, admin: app.admin(for: instance))
-                                .secondaryPage()
-                        }
-                    }
-                    .tabBar(hiddenWhen: !path.isEmpty)
-            }
+            home
             .tabItem { Label("首页", systemImage: "house") }
             .tag(TabKey.home)
 
@@ -118,11 +110,50 @@ struct RootView: View {
         }
     }
 
+    /// iPad 等宽屏：左边服务器列表、右边详情；窄屏照常推入详情。两种排法共用 `path`（宽屏只看最后一台）。
+    private var splits: Bool { sizeClass == .regular }
+
+    @ViewBuilder
+    private var home: some View {
+        if splits {
+            NavigationSplitView {
+                content
+                    .navigationSplitViewColumnWidth(min: 340, ideal: 400, max: 480)
+            } detail: {
+                NavigationStack {
+                    if let uuid = path.last, let instance = app.selected {
+                        NodeDetailView(model: app.dashboard(for: instance), uuid: uuid, admin: app.admin(for: instance))
+                            .id(uuid)
+                    } else {
+                        ContentUnavailableView("选一台服务器", systemImage: "server.rack",
+                                               description: Text("点左边的服务器，在这里看详情。"))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Palette.background)
+                    }
+                }
+            }
+            .navigationSplitViewStyle(.balanced)
+        } else {
+            NavigationStack(path: $path) {
+                content
+                    .navigationDestination(for: String.self) { uuid in
+                        if let instance = app.selected {
+                            NodeDetailView(model: app.dashboard(for: instance), uuid: uuid, admin: app.admin(for: instance))
+                                .secondaryPage()
+                        }
+                    }
+                    .tabBar(hiddenWhen: !path.isEmpty)
+            }
+        }
+    }
+
     @ViewBuilder
     private var content: some View {
         if let instance = app.selected {
-            ServerListView(model: app.dashboard(for: instance), onOpen: { path.append($0) },
-                           onAddServer: { addingServer = true }) {
+            ServerListView(model: app.dashboard(for: instance),
+                           onOpen: { uuid in if splits { path = [uuid] } else { path.append(uuid) } },
+                           onAddServer: { addingServer = true },
+                           opensInPlace: splits, selectedID: splits ? path.last : nil) {
                 reloginInstance = instance
             }
         } else {
