@@ -195,49 +195,47 @@ public func thin<T>(_ items: [T], limit: Int) -> [T] {
     return (0..<limit).map { items[Int((Double($0) * step).rounded())] }
 }
 
-/// 图表点太多时抽稀，保留峰值：每条线（同一系列的同一段）分成若干桶，每桶留最低和最高的点，
-/// 首尾都在。等间隔抽样在 7 天、30 天的范围里会把几分钟的 CPU 打满、带宽跑满跳过去。
+/// 图表点太多时抽稀，保留峰值。`limit` 是最多留多少个时刻。
+///
+/// 按时刻分桶，每桶给每条线留最高、最低的那个时刻，首尾都在。等间隔抽样在 7 天、30 天的范围里
+/// 会把几分钟的 CPU 打满、带宽跑满跳过去。
+/// 留下的是整个时刻：同一时刻的下载和上传一起留着，按住图表看数值时两条线都有。
+/// 名额按总数算，不按段分：丢包很频繁、分成上万段时也不会超出上限；
+/// 段号跟着点走，留下的点之间段号不同的地方照样断开。
 public func thinPreservingPeaks(_ points: [ChartPoint], limit: Int) -> [ChartPoint] {
-    guard limit > 1, points.count > limit else { return points }
-    var groups: [[ChartPoint]] = []
-    var index: [String: Int] = [:]
+    guard limit > 1 else { return points }
+    // 同一时刻的点归成一行，按出现顺序
+    var rows: [[ChartPoint]] = []
+    var rowIndex: [Date: Int] = [:]
     for point in points {
-        let key = "\(point.series)\u{1}\(point.segment)"
-        if let i = index[key] {
-            groups[i].append(point)
+        if let i = rowIndex[point.time] {
+            rows[i].append(point)
         } else {
-            index[key] = groups.count
-            groups.append([point])
+            rowIndex[point.time] = rows.count
+            rows.append([point])
         }
     }
-    var result: [ChartPoint] = []
-    result.reserveCapacity(limit + groups.count * 2)
-    for group in groups {
-        // 每条线按点数分到一份名额，至少首尾两个
-        let budget = max(2, Int(Double(limit) * Double(group.count) / Double(points.count)))
-        result += peaks(group, budget: budget)
-    }
-    return result
-}
-
-private func peaks(_ items: [ChartPoint], budget: Int) -> [ChartPoint] {
-    guard items.count > budget, budget >= 2 else { return items }
-    let buckets = max(1, budget / 2)
-    let size = Double(items.count) / Double(buckets)
-    var kept: [Int] = []
+    guard rows.count > limit else { return points }
+    let series = Array(Set(points.map(\.series))).sorted()
+    // 每桶每条线最多留两个时刻（最高、最低）
+    let buckets = max(1, limit / (2 * max(series.count, 1)))
+    let size = Double(rows.count) / Double(buckets)
+    var kept = Set<Int>([0, rows.count - 1])
     for bucket in 0..<buckets {
         let lower = Int((Double(bucket) * size).rounded(.down))
-        let upper = min(items.count, Int((Double(bucket + 1) * size).rounded(.down)))
+        let upper = min(rows.count, Int((Double(bucket + 1) * size).rounded(.down)))
         guard lower < upper else { continue }
-        var low = lower, high = lower
-        for i in lower..<upper {
-            if items[i].value < items[low].value { low = i }
-            if items[i].value > items[high].value { high = i }
+        for name in series {
+            var low: (index: Int, value: Double)?
+            var high: (index: Int, value: Double)?
+            for i in lower..<upper {
+                guard let value = rows[i].first(where: { $0.series == name })?.value else { continue }
+                if low == nil || value < low!.value { low = (i, value) }
+                if high == nil || value > high!.value { high = (i, value) }
+            }
+            if let low { kept.insert(low.index) }
+            if let high { kept.insert(high.index) }
         }
-        kept.append(min(low, high))
-        if low != high { kept.append(max(low, high)) }
     }
-    if kept.first != 0 { kept.insert(0, at: 0) }
-    if kept.last != items.count - 1 { kept.append(items.count - 1) }
-    return kept.map { items[$0] }
+    return kept.sorted().flatMap { rows[$0] }
 }
