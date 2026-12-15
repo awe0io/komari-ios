@@ -225,6 +225,7 @@ struct TimeSeriesChart: View {
     @State private var selection: Date?
 
     var body: some View {
+        let isolated = isolatedSegments
         Chart {
             // 同一秒可能有两条记录，不拿时间当 ID
             ForEach(Array(points.enumerated()), id: \.offset) { _, point in
@@ -256,6 +257,16 @@ struct TimeSeriesChart: View {
                 .lineStyle(StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
                 .accessibilityLabel("\(point.series)，\(timeText(point.time))")
                 .accessibilityValue(format(point.value))
+                // 只有一个点的段画不出线（前后都丢包），画成一个小圆点，不然整段看着像没数据
+                if isolated.contains("\(point.series)#\(point.segment)") {
+                    PointMark(
+                        x: .value("时间", point.time),
+                        y: .value("数值", point.value)
+                    )
+                    .foregroundStyle(by: .value("系列", point.series))
+                    .symbolSize(12)
+                    .accessibilityHidden(true)
+                }
             }
 
             if let time = selectedTime {
@@ -304,6 +315,13 @@ struct TimeSeriesChart: View {
                 }
             }
         }
+    }
+
+    /// 只有一个点的段（“系列#段号”）。
+    private var isolatedSegments: Set<String> {
+        var counts: [String: Int] = [:]
+        for point in points { counts["\(point.series)#\(point.segment)", default: 0] += 1 }
+        return Set(counts.filter { $0.value == 1 }.keys)
     }
 
     private var seriesColors: [Color] {
