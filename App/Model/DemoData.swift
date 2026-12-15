@@ -470,6 +470,7 @@ enum DemoData {
         }
         return [dir(".ssh", days: 90), dir("backups", days: 2), dir("komari", days: 7),
                 file(".bashrc", size: 3_771, days: 200), file("docker-compose.yml", size: 1_284, days: 6),
+                file("komari-backup.tar.gz", size: 186_412_032, days: 1),
                 file("install.sh", size: 9_832, days: 41), file("nginx.conf", size: 2_410, days: 3),
                 file("notes.md", size: 612, days: 0.3)]
     }
