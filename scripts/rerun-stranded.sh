@@ -85,8 +85,10 @@ while :; do
     # Unknown counts as no (rerun as it was).
     releasing=false
     if [ "$branch" = "$default" ] && [ "$tip" != "$sha" ]; then
-        plan=$(gh api "repos/$repo/actions/runs/$run/attempts/$attempt/jobs" \
-            --jq '.jobs[] | select(.name == "Plan") | .id' | head -1)
+        # Across all attempts: a rerun of failed jobs keeps the earlier
+        # attempt's Plan and does not list it under the new attempt.
+        plan=$(gh api -X GET "repos/$repo/actions/runs/$run/jobs" -f filter=all -F per_page=100 \
+            --jq '[.jobs[] | select(.name == "Plan" and .conclusion == "success")] | sort_by(.run_attempt) | last | .id // empty')
         if [ -n "$plan" ] && gh api "repos/$repo/actions/jobs/$plan/logs" 2>/dev/null |
             grep -Eq '这轮计划：build=[a-z]+ ipa=[a-z]+ release=true'; then
             releasing=true
