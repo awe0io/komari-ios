@@ -276,6 +276,19 @@ final class GhosttyTerminalView: UIView, UITextFieldDelegate, UIEditMenuInteract
         viewport.isAccessibilityElement = true
         viewport.accessibilityLabel = "终端"
         viewport.accessibilityTraits = .allowsDirectInteraction
+        // VoiceOver 用户读不到画出来的字：给两个操作，朗读和选择当前屏幕的内容
+        viewport.accessibilityCustomActions = [
+            UIAccessibilityCustomAction(name: "朗读屏幕内容") { [weak self] _ in
+                guard let text = self?.screenText() else { return false }
+                UIAccessibility.post(notification: .announcement, argument: text)
+                return true
+            },
+            UIAccessibilityCustomAction(name: "选择文字") { [weak self] _ in
+                guard let self, let text = self.screenText() else { return false }
+                self.presentSelection(text)
+                return true
+            },
+        ]
 
         inputField.delegate = self
         inputField.backgroundColor = .clear
@@ -441,7 +454,16 @@ final class GhosttyTerminalView: UIView, UITextFieldDelegate, UIEditMenuInteract
             send(control)
             return
         }
+        // 锁着 Ctrl 敲了没有对应控制字符的（中文、emoji、多个字），原样发出去并松开 Ctrl，不然一直锁着
+        controlLatched = false
         send(text)
+    }
+
+    /// 当前屏幕上的字，空屏返回 nil。
+    private func screenText() -> String? {
+        viewport.viewportText().flatMap {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
+        }
     }
 
     func textFieldDidChangeSelection(_ textField: UITextField) {
@@ -555,9 +577,7 @@ final class GhosttyTerminalView: UIView, UITextFieldDelegate, UIEditMenuInteract
     @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
         guard gesture.state == .began else { return }
         // 记下按下那一刻的屏幕内容，菜单开着时输出还在继续
-        menuText = viewport.viewportText().flatMap {
-            $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
-        }
+        menuText = screenText()
         guard menuText != nil || UIPasteboard.general.hasStrings else { return }
         menuInteraction.presentEditMenu(with: UIEditMenuConfiguration(
             identifier: nil, sourcePoint: gesture.location(in: viewport)))
