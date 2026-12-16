@@ -26,6 +26,8 @@ final class AppModel {
 
     private static let instancesKey = "instances.v1"
     private static let selectedKey = "selectedInstance.v1"
+    /// 删了、还没清钥匙串的面板 id。撤销窗口里 App 被划掉的话，下次启动接着清，不留孤儿凭据。
+    private static let purgeKey = "pendingPurge.v1"
 
     init(launch: LaunchOptions = .current) {
         isDemo = launch.isDemo
@@ -82,10 +84,20 @@ final class AppModel {
     }
 
     /// 改名字、地址、登录方式。已经在跑的实时数据会用新配置重新拉一次。
-    func update(_ instance: Instance) {
+    ///
+    /// 钥匙串里的凭据只按面板 id 存，不认地址：换成另一个面板地址时，旧凭据一律作废，
+    /// 不然下一轮刷新就会把原面板的 API Key、会话、密码发给新地址（输错一个域名也一样）。
+    /// 只有刚用新地址验证过、凭据也是刚存进去的（`verified`）才保留。
+    /// 换了登录方式时，旧方式的凭据也删掉。
+    func update(_ instance: Instance, verified: Bool = false) {
         guard let index = instances.firstIndex(where: { $0.id == instance.id }) else { return }
         guard instances[index] != instance else { return }
         let original = instances[index]
+        if !verified, !KomariAddress.isSamePanel(original.url, instance.url) {
+            instance.removeSecrets()
+        } else if original.auth != instance.auth {
+            instance.removeSecrets(except: instance.auth.secretKinds)
+        }
         instances[index] = instance
         dashboards[instance.id]?.apply(instance)
         // 换了地址或登录方式，管理数据下次打开时重新拉
@@ -117,17 +129,23 @@ final class AppModel {
         let name = site.isEmpty || site == "Komari" ? KomariAddress.display(link.url) : site
 
         if var existing = instances.first(where: { Self.samePanel($0.url, link.url) }) {
+            // 先确认会话写进了钥匙串，再改面板配置（一次性的绑定码已经用掉了，写不进去也要说清楚）
+            try existing.storeSecrets([.session: claim.sessionToken])
             existing.url = link.url
             existing.auth = .app
-            existing.setSecret(claim.sessionToken, .session)
-            existing.setSecret(nil, .password)
-            update(existing)
+            existing.removeSecrets(except: AuthMode.app.secretKinds)
+            update(existing, verified: true)
             credentialsChanged(for: existing)
             select(existing.id)
             return existing
         }
         let instance = Instance(name: name, url: link.url, auth: .app)
-        instance.setSecret(claim.sessionToken, .session)
+        do {
+            try instance.storeSecrets([.session: claim.sessionToken])
+        } catch {
+            instance.removeSecrets()
+            throw error
+        }
         add(instance)
         return instance
     }
@@ -139,10 +157,9 @@ final class AppModel {
 
     /// `existing` 是已经添加的面板地址。http 可以升级成 https，反过来不行：
     /// 不能凭一个 http 链接把已有的 https 面板改成明文连接。
+    /// 默认端口写没写、IPv6 方括号、末尾斜杠都不影响。
     private static func samePanel(_ existing: URL, _ link: URL) -> Bool {
-        let from = existing.scheme?.lowercased(), to = link.scheme?.lowercased()
-        guard from == to || (from == "http" && to == "https") else { return false }
-        return existing.host?.lowercased() == link.host?.lowercased() && existing.port == link.port && existing.path == link.path
+        KomariAddress.isSamePanel(existing, link, allowingUpgrade: true)
     }
 
     /// 在面板“已绑定的手机”里显示的名字。
@@ -166,6 +183,7 @@ final class AppModel {
         PanelWebSession.forget(id)
         if selectedID == id { selectedID = instances.first?.id }
         pendingDeletion = removed
+        setPendingPurge(removed.id, pending: true)
         save()
 
         purgeTask = Task { [weak self] in
@@ -179,6 +197,7 @@ final class AppModel {
         guard let instance = pendingDeletion else { return }
         purgeTask?.cancel()
         pendingDeletion = nil
+        setPendingPurge(instance.id, pending: false)
         instances.append(instance)
         if selectedID == nil { selectedID = instance.id }
         save()
@@ -188,16 +207,28 @@ final class AppModel {
         purgeTask?.cancel()
         purgeTask = nil
         if let deleted = pendingDeletion {
-            deleted.removeSecrets()
-            // 这个面板的服务器图标、置顶也一起删掉
-            let prefix = "\(deleted.id.uuidString)."
-            let kept = serverStyles.filter { !$0.key.hasPrefix(prefix) }
-            if kept.count != serverStyles.count {
-                serverStyles = kept
-                saveStyles()
-            }
+            purge(deleted.id)
         }
         pendingDeletion = nil
+    }
+
+    /// 清掉一个已删除面板留下的东西：钥匙串里的凭据、服务器图标和置顶。
+    private func purge(_ id: UUID) {
+        Instance.removeSecrets(id: id)
+        let prefix = "\(id.uuidString)."
+        let kept = serverStyles.filter { !$0.key.hasPrefix(prefix) }
+        if kept.count != serverStyles.count {
+            serverStyles = kept
+            saveStyles()
+        }
+        setPendingPurge(id, pending: false)
+    }
+
+    private func setPendingPurge(_ id: UUID, pending: Bool) {
+        guard !isDemo else { return }
+        var ids = Set(defaults.stringArray(forKey: Self.purgeKey) ?? [])
+        if pending { ids.insert(id.uuidString) } else { ids.remove(id.uuidString) }
+        defaults.set(Array(ids), forKey: Self.purgeKey)
     }
 
     // MARK: - 存储
@@ -213,6 +244,16 @@ final class AppModel {
         if let data = defaults.data(forKey: Self.stylesKey),
            let saved = try? JSONDecoder().decode([String: ServerStyle].self, from: data) {
             serverStyles = saved
+        }
+        // 上次删了面板、没等到清钥匙串 App 就被划掉了：现在接着清
+        let listed = Set(instances.map(\.id))
+        for raw in defaults.stringArray(forKey: Self.purgeKey) ?? [] {
+            guard let id = UUID(uuidString: raw) else { continue }
+            if listed.contains(id) {
+                setPendingPurge(id, pending: false)
+            } else {
+                purge(id)
+            }
         }
     }
 

@@ -32,6 +32,9 @@ final class DashboardModel {
     @ObservationIgnored private var appliedFull = 0
     /// 正在进行的续登。首页和后台会同时要客户端，会话过期时只登录一次，大家等同一个结果。
     @ObservationIgnored private var sessionTask: (generation: Int, task: Task<Void, Never>)?
+    /// 连到哪个面板：换了地址或登录方式就加一。后台模型创建时记下它，
+    /// 排队中的管理操作轮到时对不上就不带凭据，不会落到换过的新面板上。
+    @ObservationIgnored private(set) var connection = 0
 
     init(instance: Instance, isDemo: Bool = false) {
         self.instance = instance
@@ -46,7 +49,10 @@ final class DashboardModel {
         // 只改用户名不算换连接：后台改用户名时会话还有效；编辑面板改了用户名会另外走 credentialsChanged
         let connectionChanged = newValue.url != instance.url || newValue.auth != instance.auth
         instance = newValue
-        if connectionChanged { reset() }
+        if connectionChanged {
+            connection += 1
+            reset()
+        }
     }
 
     /// 密钥变了：清掉旧数据，下次轮询完整重拉。
@@ -82,12 +88,21 @@ final class DashboardModel {
     /// 期间连接换了（钥匙串里的会话可能已经是新面板的），就不带凭据，让这个过期的操作直接失败，
     /// 免得把新面板的会话发给旧地址。
     func authorizedClient() async -> KomariClient {
+        await authorizedClient(connection: connection)
+    }
+
+    /// 给某一次连接用的客户端：后台模型创建时记下 `connection`，排队的保存、延迟删除轮到时面板已经换了
+    /// （改了地址或登录方式），就返回不带凭据的客户端让它失败，不把旧面板的操作发给新面板。
+    func authorizedClient(connection: Int) async -> KomariClient {
         let instance = self.instance
         let generation = self.generation
+        guard connection == self.connection else {
+            return KomariClient(baseURL: instance.url, credential: .none)
+        }
         if instance.auth == .password {
             await ensureSession(for: instance)
         }
-        guard generation == self.generation else {
+        guard generation == self.generation, connection == self.connection else {
             return KomariClient(baseURL: instance.url, credential: .none)
         }
         return KomariClient(baseURL: instance.url, credential: instance.credential)
@@ -119,6 +134,9 @@ final class DashboardModel {
                     await ensureSession(for: instance)
                 } else if instance.auth == .app {
                     await checkPairing(for: instance)
+                } else if instance.secret(.apiKey) == nil {
+                    // 换了面板地址后旧 API Key 已经作废，要重新填
+                    authIssue = .unauthorized("还没有填写 API Key")
                 }
                 // 等登录期间换了面板：钥匙串里的会话可能已经是新面板的，别带着它去请求旧地址
                 guard generation == self.generation else { return }

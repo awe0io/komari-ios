@@ -328,6 +328,23 @@ final class ScannerController: UIViewController, AVCaptureMetadataOutputObjectsD
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         preview?.frame = view.bounds
+        updateRotation()
+    }
+
+    /// 预览画面跟着界面方向转：iPad、横屏时不然会歪 90°。
+    private func updateRotation() {
+        guard let connection = preview?.connection,
+              let orientation = view.window?.windowScene?.interfaceOrientation else { return }
+        let angle: CGFloat
+        switch orientation {
+        case .landscapeLeft: angle = 180
+        case .landscapeRight: angle = 0
+        case .portraitUpsideDown: angle = 270
+        default: angle = 90
+        }
+        if connection.isVideoRotationAngleSupported(angle) {
+            connection.videoRotationAngle = angle
+        }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -361,15 +378,19 @@ final class ScannerController: UIViewController, AVCaptureMetadataOutputObjectsD
 struct PairingView: View {
     let link: PairingLink
     var onFinish: () -> Void = {}
+    /// 绑定一成功就回调（不等点“完成”：用户也可能直接下拉关掉）
+    var onPaired: (Instance) -> Void = { _ in }
 
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var phase: Phase
     @State private var attempt = 0
 
-    init(link: PairingLink, confirm: Bool = false, onFinish: @escaping () -> Void = {}) {
+    init(link: PairingLink, confirm: Bool = false, onFinish: @escaping () -> Void = {},
+         onPaired: @escaping (Instance) -> Void = { _ in }) {
         self.link = link
         self.onFinish = onFinish
+        self.onPaired = onPaired
         _phase = State(initialValue: confirm ? .confirming : .working)
     }
 
@@ -502,6 +523,7 @@ struct PairingView: View {
             let instance = try await app.pair(with: link)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             phase = .done(instance.name)
+            onPaired(instance)
         } catch is CancellationError {
             return
         } catch {

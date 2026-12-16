@@ -171,6 +171,7 @@ struct ServerEditorView: View {
                     TextField("0.00", text: d.priceText)
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
+                        .foregroundStyle(draft.isPriceInvalid ? Palette.dangerText : Palette.text)
                 }
                 Picker("货币", selection: d.base.currency) {
                     let symbols = AdminOptions.options(AdminOptions.currencies.map(\.symbol), including: draft.base.currency)
@@ -211,6 +212,7 @@ struct ServerEditorView: View {
                     TextField("不限", text: d.trafficText)
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
+                        .foregroundStyle(d.wrappedValue.isTrafficInvalid ? Palette.dangerText : Palette.text)
                     Picker("单位", selection: d.trafficUnit) {
                         ForEach(ServerDraft.TrafficUnit.allCases) { Text($0.rawValue).tag($0) }
                     }
@@ -234,7 +236,12 @@ struct ServerEditorView: View {
         } header: {
             Text("流量")
         } footer: {
-            Text("留空表示不限。统计周期决定用量什么时候清零。")
+            if d.wrappedValue.isTrafficInvalid {
+                Text("流量限额要填数字，改好之前不会保存。")
+                    .foregroundStyle(Palette.dangerText)
+            } else {
+                Text("留空表示不限。统计周期决定用量什么时候清零。")
+            }
         }
         .pickerStyle(.menu)
     }
@@ -341,9 +348,28 @@ struct ServerEditorView: View {
         debounce?.cancel()
         debounce = Task {
             try? await Task.sleep(for: .seconds(0.8))
-            guard !Task.isCancelled, let settings = draft?.settings(), let original else { return }
-            // 基准马上推进到这次提交的内容：在它回来之前又改回原值，下一次提交也认得出是改动
-            self.original = settings
+            guard !Task.isCancelled else { return }
+            submit()
+        }
+    }
+
+    /// 离开页面时把还没提交的改动交掉（点进终端、文件、流量周期这些子页也算）。
+    private func flush() {
+        debounce?.cancel()
+        guard !didDelete else { return }
+        submit()
+    }
+
+    /// 提交当前表单。基准马上推进到这次提交的内容：在它回来之前（或从子页回来后）又改回原值，
+    /// 下一次提交也认得出是改动。金额、流量不是数字时先不交。
+    private func submit() {
+        guard let draft, draft.isValid, let original else { return }
+        let settings = draft.settings()
+        guard settings != original else { return }
+        self.original = settings
+        let admin = self.admin
+        let uuid = self.uuid
+        Task {
             let ok = await admin.save(uuid, settings: settings, original: original)
             // 失败：这次改过、之后也没有更新的提交再改过的字段，在基准里退回旧值，
             // 之后的保存和离开页面时的补交都会带上它们
@@ -353,22 +379,13 @@ struct ServerEditorView: View {
         }
     }
 
-    /// 离开页面时把还没提交的改动交掉。
-    private func flush() {
-        debounce?.cancel()
-        guard !didDelete, let settings = draft?.settings(), let original else { return }
-        let admin = self.admin
-        let uuid = self.uuid
-        Task { await admin.save(uuid, settings: settings, original: original) }
-    }
-
     private func copyCommand() {
         copyingCommand = true
         Task {
             do {
                 let command = try await admin.installCommand(for: uuid)
                 copyingCommand = false
-                UIPasteboard.general.string = command
+                SensitivePasteboard.copy(command)
                 copied = true
                 try? await Task.sleep(for: .seconds(2))
                 copied = false

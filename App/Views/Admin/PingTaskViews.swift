@@ -296,27 +296,35 @@ struct PingTaskEditorView: View {
             // 基准马上推进到这次提交的内容：在它回来之前又改回原值，下一次提交也认得出是改动
             self.original = snapshot
             let ok = await admin.saveTask(snapshot, original: original)
-            // 失败：这次改过、之后也没有更新的提交再改过的字段，在基准里退回旧值
-            if !ok {
-                var base = self.original
-                func restore<T: Equatable>(_ key: WritableKeyPath<PingTaskConfig, T>) {
-                    if snapshot[keyPath: key] != original[keyPath: key], base[keyPath: key] == snapshot[keyPath: key] {
-                        base[keyPath: key] = original[keyPath: key]
-                    }
-                }
-                restore(\.name); restore(\.clients); restore(\.defaultOn); restore(\.type); restore(\.target); restore(\.interval)
-                self.original = base
-            }
+            if !ok { restoreBase(failed: snapshot, original: original) }
         }
     }
 
+    /// 提交失败：这次改过、之后也没有更新的提交再改过的字段，在基准里退回旧值。
+    private func restoreBase(failed snapshot: PingTaskConfig, original: PingTaskConfig) {
+        var base = self.original
+        func restore<T: Equatable>(_ key: WritableKeyPath<PingTaskConfig, T>) {
+            if snapshot[keyPath: key] != original[keyPath: key], base[keyPath: key] == snapshot[keyPath: key] {
+                base[keyPath: key] = original[keyPath: key]
+            }
+        }
+        restore(\.name); restore(\.clients); restore(\.defaultOn); restore(\.type); restore(\.target); restore(\.interval)
+        self.original = base
+    }
+
+    /// 离开页面时交掉还没提交的改动，基准一样推进，回到这页再改回原值也认得出是改动。
     private func flush() {
         debounce?.cancel()
         guard !isAdding, didLoad, !didDelete else { return }
         let admin = self.admin
         let snapshot = task
         let original = self.original
-        Task { await admin.saveTask(snapshot, original: original) }
+        guard snapshot != original else { return }
+        self.original = snapshot
+        Task {
+            let ok = await admin.saveTask(snapshot, original: original)
+            if !ok { restoreBase(failed: snapshot, original: original) }
+        }
     }
 
     private func add() {

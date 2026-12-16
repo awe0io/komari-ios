@@ -77,6 +77,25 @@ private struct ActivitySheet: UIViewControllerRepresentable {
 enum PanelWebSession {
     static let cookieName = "session_token"
     private static var stores: [UUID: WKWebsiteDataStore] = [:]
+    /// 按面板地址编译好的拦截规则。
+    private static var rules: [String: WKContentRuleList] = [:]
+
+    /// Cookie 不分端口：同一台主机上别的端口的服务也会收到面板的会话 Cookie。
+    /// 页面跳转和框已经在导航策略里拦了，图片、脚本、fetch 这些子资源请求只能靠内容规则拦：
+    /// 先拦下这台主机的所有请求，再放行面板自己的协议和端口。
+    static func blockingRules(for panel: URL) -> WKContentRuleList? {
+        rules[panel.absoluteString]
+    }
+
+    private static func compileRules(for panel: URL) async {
+        let key = panel.absoluteString
+        guard rules[key] == nil, let json = PanelWeb.sameHostBlockingRules(panel) else { return }
+        let identifier = "komari-same-host-\(abs(key.hashValue))"
+        if let list = try? await WKContentRuleListStore.default().compileContentRuleList(
+            forIdentifier: identifier, encodedContentRuleList: json) {
+            rules[key] = list
+        }
+    }
 
     /// 面板地址、登录方式、密钥变了或者删了面板：丢掉旧的网页数据，下次打开重新带登录态。
     static func forget(_ id: UUID) {
@@ -86,12 +105,17 @@ enum PanelWebSession {
     /// 准备好带登录态的网页数据。返回值表示网页那边是不是已经登录好了。
     static func prepare(_ dashboard: DashboardModel) async -> (WKWebsiteDataStore, signedIn: Bool) {
         let instance = dashboard.instance
+        // 记下这次准备的是哪个连接：编译规则、续登期间别的窗口（iPad）可能改了面板地址，
+        // 那时取到的会话是新面板的，不能种到旧地址的 Cookie 里
+        let connection = dashboard.connection
         let store = stores[instance.id] ?? .nonPersistent()
         stores[instance.id] = store
+        await compileRules(for: instance.url)
         var credential = Credential.none
         if !dashboard.isDemo {
-            credential = await dashboard.authorizedClient().credential
+            credential = await dashboard.authorizedClient(connection: connection).credential
         }
+        guard connection == dashboard.connection else { return (store, false) }
         guard case .session(let token) = credential, let host = instance.url.host else {
             // 没有 App 的会话（比如 API Key 面板）：网页里自己登录的留着。
             // 换地址、换登录方式、换密钥时整份网页数据已经由 forget 丢掉了
@@ -329,6 +353,7 @@ private struct PanelWebContainer: UIViewRepresentable {
         controller.addUserScript(WKUserScript(source: KomariAppBridge.script(panel: panel), injectionTime: .atDocumentStart,
                                               forMainFrameOnly: false))
         controller.add(WeakScriptHandler(context.coordinator), name: KomariAppBridge.name)
+        if let rules = PanelWebSession.blockingRules(for: panel) { controller.add(rules) }
         configuration.userContentController = controller
 
         let web = WKWebView(frame: .zero, configuration: configuration)

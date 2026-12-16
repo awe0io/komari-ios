@@ -44,24 +44,67 @@ struct Instance: Codable, Identifiable, Hashable {
     var address: String { KomariAddress.display(url) }
 }
 
-enum SecretKind: String {
+extension AuthMode {
+    /// 这种登录方式要用到的凭据。换登录方式时，其余的从钥匙串删掉。
+    var secretKinds: Set<SecretKind> {
+        switch self {
+        case .apiKey: [.apiKey]
+        case .password: [.password, .session]
+        case .app: [.session]
+        }
+    }
+}
+
+enum SecretKind: String, CaseIterable {
     case apiKey
     case password
     case session
 }
 
+/// 钥匙串写不进去。
+struct KeychainWriteError: LocalizedError {
+    var errorDescription: String? { "没能把登录信息存进钥匙串，请再试一次。" }
+}
+
 extension Instance {
     func secret(_ kind: SecretKind) -> String? {
-        Keychain.get(account(kind))
+        Keychain.get(Self.account(id, kind))
     }
 
-    func setSecret(_ value: String?, _ kind: SecretKind) {
-        Keychain.set(value, for: account(kind))
+    /// 写入一项凭据（nil 是删除），返回成没成。
+    @discardableResult
+    func setSecret(_ value: String?, _ kind: SecretKind) -> Bool {
+        Keychain.set(value, for: Self.account(id, kind))
+    }
+
+    /// 一次写入几项，有一项没写进去就把已写的改回原样再抛错：
+    /// 不能留下一半新面板、一半旧面板的凭据（换地址时旧配置会带着新面板的凭据去请求旧地址）。
+    func storeSecrets(_ secrets: [SecretKind: String]) throws {
+        let previous = Dictionary(uniqueKeysWithValues: secrets.keys.map { ($0, secret($0)) })
+        var written: [SecretKind] = []
+        for (kind, value) in secrets {
+            guard setSecret(value, kind) else {
+                for done in written { setSecret(previous[done] ?? nil, done) }
+                throw KeychainWriteError()
+            }
+            written.append(kind)
+        }
     }
 
     func removeSecrets() {
-        for kind in [SecretKind.apiKey, .password, .session] {
-            Keychain.set(nil, for: account(kind))
+        Self.removeSecrets(id: id)
+    }
+
+    /// 删掉不是 `kept` 的凭据：换了登录方式，旧方式的密钥别留在钥匙串里。
+    func removeSecrets(except kept: Set<SecretKind>) {
+        for kind in SecretKind.allCases where !kept.contains(kind) {
+            setSecret(nil, kind)
+        }
+    }
+
+    static func removeSecrets(id: UUID) {
+        for kind in SecretKind.allCases {
+            Keychain.set(nil, for: account(id, kind))
         }
     }
 
@@ -75,7 +118,7 @@ extension Instance {
         }
     }
 
-    private func account(_ kind: SecretKind) -> String {
+    private static func account(_ id: UUID, _ kind: SecretKind) -> String {
         "\(id.uuidString).\(kind.rawValue)"
     }
 }
