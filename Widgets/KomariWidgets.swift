@@ -53,6 +53,13 @@ struct StatusEntry: TimelineEntry {
     var snapshot: PanelSnapshot?
     /// 编辑小组件时选的面板；还没有它的快照时，点小组件也要打开它
     var panelID: String?
+
+    /// 按这个条目的时刻看的快照：过期了就显示“数据没有更新”。
+    var current: PanelSnapshot? {
+        guard var snapshot else { return nil }
+        snapshot.asOf = date
+        return snapshot
+    }
 }
 
 struct StatusProvider: AppIntentTimelineProvider {
@@ -68,9 +75,17 @@ struct StatusProvider: AppIntentTimelineProvider {
 
     func timeline(for configuration: StatusConfiguration, in context: Context) async -> Timeline<StatusEntry> {
         // 数据来自 App 写的快照；App 在前台刷新和后台刷新时都会让小组件重新读
-        let entry = StatusEntry(date: Date(), snapshot: SnapshotStore.load(panel: configuration.panel?.id),
-                                panelID: configuration.panel?.id)
-        return Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(30 * 60)))
+        let now = Date()
+        let snapshot = SnapshotStore.load(panel: configuration.panel?.id)
+        var entries = [StatusEntry(date: now, snapshot: snapshot, panelID: configuration.panel?.id)]
+        // App 一直没来得及写新快照时，到点自己换成“数据没有更新”
+        if let snapshot {
+            let staleAt = snapshot.updatedAt.addingTimeInterval(PanelSnapshot.staleAfter + 1)
+            if staleAt > now {
+                entries.append(StatusEntry(date: staleAt, snapshot: snapshot, panelID: configuration.panel?.id))
+            }
+        }
+        return Timeline(entries: entries, policy: .after(now.addingTimeInterval(30 * 60)))
     }
 }
 
@@ -80,7 +95,7 @@ struct StatusWidgetView: View {
 
     var body: some View {
         Group {
-            if let snapshot = entry.snapshot {
+            if let snapshot = entry.current {
                 switch family {
                 case .systemMedium: MediumStatusView(snapshot: snapshot)
                 case .systemLarge: LargeStatusView(snapshot: snapshot)

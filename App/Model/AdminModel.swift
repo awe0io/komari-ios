@@ -253,7 +253,9 @@ final class AdminModel {
     /// 面板设置了脚本域名时，安装命令用它连接面板。
     func prepareInstallCommand() async {
         guard !isDemo, !hasScriptDomain else { return }
-        scriptDomain = try? await dashboard.authorizedClient(connection: connection).scriptDomain()
+        // 没取到不算取过：下次拷贝命令时再试，免得这一整次运行都用错地址
+        guard let domain = try? await dashboard.authorizedClient(connection: connection).scriptDomain() else { return }
+        scriptDomain = domain
         hasScriptDomain = true
     }
 

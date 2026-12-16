@@ -51,6 +51,21 @@ struct RemoteServerPicker: View {
             }
         }
         .listStyle(.insetGrouped)
+        .overlay {
+            if admin.clients.isEmpty {
+                if !admin.hasLoaded {
+                    ProgressView()
+                } else if let error = admin.loadError {
+                    AdminLoadFailed(error: error) { Task { await admin.load() } }
+                } else {
+                    ContentUnavailableView {
+                        Label("还没有服务器", systemImage: "server.rack")
+                    } description: {
+                        Text("先在“服务器”里添加一台，装好 agent 后就能用了。")
+                    }
+                }
+            }
+        }
         .navigationTitle(tool.title)
         .navigationBarTitleDisplayMode(.inline)
         .task { await admin.loadIfNeeded() }

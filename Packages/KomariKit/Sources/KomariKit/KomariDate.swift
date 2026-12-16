@@ -36,7 +36,7 @@ enum KomariDate {
               let hour = digits(11, 2), char(13, ":"),
               let minute = digits(14, 2), char(16, ":"),
               let second = digits(17, 2),
-              (1...12).contains(month), (1...31).contains(day),
+              (1...12).contains(month), (1...daysIn(month: month, year: year)).contains(day),
               hour < 24, minute < 60, second < 61
         else { return nil }
 
@@ -58,16 +58,23 @@ enum KomariDate {
                 index += 1
             } else if char(index, "+") || char(index, "-") {
                 let sign = char(index, "-") ? -1 : 1
-                guard let offsetHour = digits(index + 1, 2) else { return nil }
-                var minuteIndex = index + 3
-                if char(minuteIndex, ":") { minuteIndex += 1 }
-                let offsetMinute = digits(minuteIndex, 2) ?? 0
-                offset = sign * (offsetHour * 3600 + offsetMinute * 60)
-                index = minuteIndex + 2
+                guard let offsetHour = digits(index + 1, 2), offsetHour < 24 else { return nil }
+                index += 3
+                // 时区可以只写小时（+08）；写了分钟就得是完整的两位（+08:00、+0800）
+                if index < s.count {
+                    if char(index, ":") { index += 1 }
+                    guard let offsetMinute = digits(index, 2), offsetMinute < 60 else { return nil }
+                    offset = sign * (offsetHour * 3600 + offsetMinute * 60)
+                    index += 2
+                } else {
+                    offset = sign * offsetHour * 3600
+                }
             } else {
                 return nil
             }
         }
+        // 后面不能再有别的东西
+        guard index == s.count else { return nil }
 
         let days = daysFromCivil(year: year, month: month, day: day)
         let seconds = Double(days) * 86_400
@@ -75,6 +82,17 @@ enum KomariDate {
             - Double(offset)
             + fraction
         return Date(timeIntervalSince1970: seconds)
+    }
+
+    /// 公历某月有几天。
+    static func daysIn(month: Int, year: Int) -> Int {
+        switch month {
+        case 2:
+            let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+            return leap ? 29 : 28
+        case 4, 6, 9, 11: return 30
+        default: return 31
+        }
     }
 
     /// 公历日期距 1970-01-01 的天数（Howard Hinnant 的算法）。

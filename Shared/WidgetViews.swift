@@ -180,7 +180,7 @@ private struct ServerLine: View {
 
     private func percent(_ value: Double?) -> String {
         guard let value else { return "–" }
-        return "\(Int((value * 100).rounded()))%"
+        return "\(KomariFormat.clampedInt((value * 100).rounded()))%"
     }
 }
 

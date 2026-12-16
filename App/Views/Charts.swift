@@ -116,7 +116,7 @@ struct PingCard: View {
                                 showsDate: pingHours > 24,
                                 upperBound: nil,
                                 format: KomariFormat.latency,
-                                axisLabel: { "\(Int($0.rounded()))" }
+                                axisLabel: { "\(KomariFormat.clampedInt($0.rounded()))" }
                             )
                         }
                     }
@@ -329,12 +329,16 @@ struct TimeSeriesChart: View {
         return seriesNames.indices.map { Palette.accent.opacity(steps[min($0, steps.count - 1)]) }
     }
 
+    /// 纵轴上限。NaN、无穷大不算；离谱的大数乘出无穷大时退回最大有限值，0...上限才是合法区间。
     private var yUpper: Double {
-        let maximum = points.map(\.value).max() ?? 0
+        let maximum = points.map(\.value).filter(\.isFinite).max() ?? 0
+        let upper: Double
         if let upperBound {
-            return min(upperBound, max(10, maximum * 1.25))
+            upper = min(upperBound, max(10, maximum * 1.25))
+        } else {
+            upper = max(maximum * 1.2, 1)
         }
-        return max(maximum * 1.2, 1)
+        return upper.isFinite ? upper : .greatestFiniteMagnitude
     }
 
     /// 选中的时刻吸附到最近的数据点。

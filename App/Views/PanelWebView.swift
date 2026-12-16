@@ -459,6 +459,8 @@ final class PanelWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, W
     /// 进行中的下载：页面关掉时取消，临时文件一起删
     private var activeDownloads: [ObjectIdentifier: WKDownload] = [:]
     private var isDetached = false
+    /// 弹着的网页对话框：页面关掉时按默认值回给网页
+    private var openDialogs: [ObjectIdentifier: () -> Void] = [:]
     /// 上次网页进程崩了自动重载的时间：短时间里又崩就别再重载，免得一直闪
     private var lastCrashReload: Date?
 
@@ -507,6 +509,9 @@ final class PanelWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, W
             Downloads.discard(downloads.removeValue(forKey: id))
         }
         activeDownloads.removeAll()
+        let dialogs = Array(openDialogs.values)
+        openDialogs.removeAll()
+        for cancel in dialogs { cancel() }
     }
 
     @objc func pullToRefresh(_ control: UIRefreshControl) {
@@ -644,38 +649,57 @@ final class PanelWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, W
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo) async {
         guard isPanel(frame) else { return }
-        await present(message: message, actions: [("好", .cancel, ())])
+        await runDialog(message: message, fallback: ()) { alert, finish in
+            alert.addAction(UIAlertAction(title: "好", style: .cancel) { _ in finish(()) })
+        }
     }
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo) async -> Bool {
         // 嵌进来的别的网站不能借 App 弹框
         guard isPanel(frame) else { return false }
-        return await present(message: message, actions: [("取消", .cancel, false), ("好", .default, true)])
+        return await runDialog(message: message, fallback: false) { alert, finish in
+            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in finish(false) })
+            alert.addAction(UIAlertAction(title: "好", style: .default) { _ in finish(true) })
+        }
     }
 
     func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
                  initiatedByFrame frame: WKFrameInfo) async -> String? {
-        guard isPanel(frame), let presenter = topController() else { return nil }
-        return await withCheckedContinuation { continuation in
-            let alert = UIAlertController(title: nil, message: prompt, preferredStyle: .alert)
+        guard isPanel(frame) else { return nil }
+        return await runDialog(message: prompt, fallback: nil) { alert, finish in
             alert.addTextField { $0.text = defaultText }
-            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in continuation.resume(returning: nil) })
+            alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in finish(nil) })
             alert.addAction(UIAlertAction(title: "好", style: .default) { [weak alert] _ in
-                continuation.resume(returning: alert?.textFields?.first?.text ?? "")
+                finish(alert?.textFields?.first?.text ?? "")
             })
-            presenter.present(alert, animated: true)
         }
     }
 
-    private func present<T>(message: String, actions: [(String, UIAlertAction.Style, T)]) async -> T {
-        guard let presenter = topController() else { return actions[0].2 }
+    /// 弹一个网页要的对话框，保证只回一次：没弹出来、或者弹着的时候页面关了，都按 `fallback` 回给网页，
+    /// 不然 WebKit 会一直等着这个回调（网页卡住、对象也放不掉）。
+    private func runDialog<T>(message: String?, fallback: T,
+                              build: (UIAlertController, @escaping (T) -> Void) -> Void) async -> T {
+        guard !isDetached, let presenter = topController() else { return fallback }
         return await withCheckedContinuation { continuation in
+            let once = OnceResume(continuation)
             let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-            for (title, style, value) in actions {
-                alert.addAction(UIAlertAction(title: title, style: style) { _ in continuation.resume(returning: value) })
+            let id = ObjectIdentifier(alert)
+            let finish: (T) -> Void = { [weak self] value in
+                self?.openDialogs[id] = nil
+                once.resume(value)
+            }
+            build(alert, finish)
+            openDialogs[id] = { [weak alert] in
+                alert?.presentingViewController?.dismiss(animated: false)
+                finish(fallback)
             }
             presenter.present(alert, animated: true)
+            // 没弹出来（页面正在切换之类）就别让网页干等
+            DispatchQueue.main.async { [weak alert] in
+                guard let alert, alert.presentingViewController == nil, !alert.isBeingPresented else { return }
+                finish(fallback)
+            }
         }
     }
 
@@ -760,7 +784,7 @@ final class PanelWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, W
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         case "share":
             guard let text = body["text"] as? String, !text.isEmpty else { return }
-            let item: Any = URL(string: text).flatMap { $0.scheme?.hasPrefix("http") == true ? $0 : nil } ?? text
+            let item: Any = URL(string: text).flatMap { ["http", "https"].contains($0.scheme?.lowercased() ?? "") ? $0 : nil } ?? text
             state.sharing = SharedItems(items: [item])
         case "close":
             state.closeRequested = true
@@ -775,5 +799,19 @@ final class PanelWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, W
 extension Bundle {
     var shortVersion: String {
         (infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0"
+    }
+}
+
+/// 只能 resume 一次的 continuation 包装：按钮回调、页面关闭、没弹出来，谁先到算谁的。
+private final class OnceResume<T> {
+    private var continuation: CheckedContinuation<T, Never>?
+
+    init(_ continuation: CheckedContinuation<T, Never>) {
+        self.continuation = continuation
+    }
+
+    func resume(_ value: T) {
+        continuation?.resume(returning: value)
+        continuation = nil
     }
 }

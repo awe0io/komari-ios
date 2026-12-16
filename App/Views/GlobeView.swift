@@ -182,7 +182,8 @@ struct GlobeView: View {
 
     private func drawArc(from: SIMD3<Double>, to: SIMD3<Double>, online: Bool, projection: Projection, in context: inout GraphicsContext) {
         let angle = acos(min(max(simd_dot(from, to), -1), 1))
-        guard angle > 0.01 else { return }
+        // 太近不用画；差不多在地球两端（对跖点）时 sin(angle) ≈ 0，插值会算出无穷大，也不画
+        guard angle > 0.01, Double.pi - angle > 0.01 else { return }
         let steps = 40
         var path = Path()
         var drawing = false

@@ -43,6 +43,8 @@ public enum KomariAddress {
     /// 列表里显示用的简短地址，例如 `status.example.com` 或 `10.0.0.2:25774`。
     public static func display(_ url: URL) -> String {
         var text = url.host ?? url.absoluteString
+        // IPv6 地址带端口时要加方括号，不然分不清哪段是端口
+        if url.host != nil, text.contains(":"), !text.hasPrefix("[") { text = "[\(text)]" }
         if let port = url.port { text += ":\(port)" }
         let path = url.path
         if !path.isEmpty, path != "/" { text += path }

@@ -24,7 +24,8 @@ struct ServerSummary: Codable, Hashable, Identifiable {
 
 /// 首页和小组件顶上那句话。
 struct Headline: Codable, Hashable {
-    enum Tone: String, Codable { case good, warning, bad }
+    /// `stale`：快照太久没更新，不知道现在怎样，用中性色
+    enum Tone: String, Codable { case good, warning, bad, stale }
 
     var text: String
     var detail: String?
@@ -55,20 +56,20 @@ struct Headline: Codable, Hashable {
         if let (server, title, value) = hot.max(by: { $0.2 < $1.2 }) {
             let others = Set(hot.map { $0.0.id }).subtracting([server.id]).count
             let detail = others == 0 ? "其他服务器都正常" : "另外还有 \(others) 台用量过高"
-            return Headline(text: "\(server.name) \(title)用到 \(Int((value * 100).rounded()))%", detail: detail, tone: .bad)
+            return Headline(text: "\(server.name) \(title)用到 \(safeInt((value * 100).rounded()))%", detail: detail, tone: .bad)
         }
         let soon = servers
             .compactMap { server in server.expiresAt.map { (server, $0) } }
             .filter { $0.1 > now && $0.1.timeIntervalSince(now) < 7 * 86_400 }
             .min { $0.1 < $1.1 }
         if let (server, date) = soon {
-            let days = max(1, Int(ceil(date.timeIntervalSince(now) / 86_400)))
+            let days = max(1, safeInt(ceil(date.timeIntervalSince(now) / 86_400)))
             return Headline(text: "\(server.name) \(days) 天后到期", detail: "记得续费", tone: .warning)
         }
         let text = servers.count == 1 ? "服务器一切正常" : "\(servers.count) 台服务器都在线"
         var detail: String?
         if let longest = servers.compactMap(\.uptime).max(), longest >= 86_400 {
-            detail = "最久的已经连续运行 \(Int(longest / 86_400)) 天"
+            detail = "最久的已经连续运行 \(safeInt(longest / 86_400)) 天"
         } else {
             detail = "负载都不高"
         }
@@ -77,7 +78,7 @@ struct Headline: Codable, Hashable {
 
     /// 只留最大的单位：12 分钟、3 小时、2 天。
     private static func duration(_ seconds: Double) -> String {
-        let total = Int(max(seconds, 0))
+        let total = safeInt(max(seconds, 0))
         if total >= 86_400 { return "\(total / 86_400) 天" }
         if total >= 3600 { return "\(total / 3600) 小时" }
         return "\(max(total / 60, 1)) 分钟"
@@ -92,8 +93,31 @@ struct PanelSnapshot: Codable, Hashable {
     /// App 里面板的 ID，小组件点进来时用它切到这个面板
     var panelID: String? = nil
 
+    /// 小组件显示这份快照的时刻（时间线条目的时间）。不存进快照。
+    var asOf: Date?
+
+    private enum CodingKeys: String, CodingKey {
+        case panelName, updatedAt, servers, panelID
+    }
+
+    /// 快照超过这么久没更新就不再当成现状：后台刷新没被系统调度、面板连不上几天时，
+    /// 小组件不能一直显示“全部在线”。
+    static let staleAfter: TimeInterval = 3 * 3600
+
     var onlineCount: Int { servers.filter(\.isOnline).count }
-    var headline: Headline? { Headline.make(servers, now: updatedAt) }
+
+    /// 在 `asOf` 时快照是不是已经过期。
+    var isStale: Bool {
+        guard let asOf else { return false }
+        return asOf.timeIntervalSince(updatedAt) > Self.staleAfter
+    }
+
+    var headline: Headline? {
+        if isStale {
+            return Headline(text: "数据没有更新", detail: "打开 App 刷新一下", tone: .stale)
+        }
+        return Headline.make(servers, now: asOf ?? updatedAt)
+    }
     var totalIn: Double { servers.filter(\.isOnline).compactMap(\.netIn).reduce(0, +) }
     var totalOut: Double { servers.filter(\.isOnline).compactMap(\.netOut).reduce(0, +) }
 
@@ -268,4 +292,12 @@ enum SnapshotStore {
         encoder.dateEncodingStrategy = .secondsSince1970
         return encoder
     }
+}
+
+/// 转成整数，超出范围的钳到边界、NaN 当 0：快照里的数来自探针，偶尔会离谱，直接 `Int(...)` 会让小组件崩溃。
+func safeInt(_ value: Double) -> Int {
+    guard !value.isNaN else { return 0 }
+    if value >= Double(Int.max) { return .max }
+    if value <= Double(Int.min) { return .min }
+    return Int(value)
 }

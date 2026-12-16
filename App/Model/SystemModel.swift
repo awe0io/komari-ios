@@ -43,13 +43,16 @@ final class SystemModel {
     // 市场
     private(set) var themeMarket: [MarketItem]?
     private(set) var pluginMarket: [MarketItem]?
-    private(set) var marketError: KomariError?
+    private(set) var themeMarketError: KomariError?
+    private(set) var pluginMarketError: KomariError?
     private(set) var installing: Set<String> = []
 
     // 备份
     private(set) var isBackingUp = false
 
     @ObservationIgnored private var siteQueue: Task<Void, Never>?
+    /// 插件开关依次提交，连着点几下也按点的顺序生效、失败按顺序退回
+    @ObservationIgnored private var pluginQueue: Task<Void, Never>?
     /// 面板上确认保存过的站点设置；排队的保存都和它比，失败也退回它。
     @ObservationIgnored private var confirmedSite: SiteSettings?
     /// 本机改过几次站点设置；重新加载期间改过，就不拿旧快照盖掉。
@@ -137,11 +140,14 @@ final class SystemModel {
         let previous = settings.theme
         settings.theme = short
         site = settings
+        // 算一次本机改动：同时在重新加载的话，别拿加载回来的旧主题盖掉
+        siteEdits += 1
         guard !isDemo else { return }
         Task {
             do {
                 await siteQueue?.value
                 try await dashboard.authorizedClient(connection: connection).setTheme(short)
+                confirmedSite?.theme = short
             } catch {
                 if site?.theme == short { site?.theme = previous }
                 toast = "没能切换主题：\(AdminModel.message(error))"
@@ -171,7 +177,9 @@ final class SystemModel {
         plugins[index].enabled = enabled
         plugins[index].running = enabled
         guard !isDemo else { return }
-        Task {
+        let earlier = pluginQueue
+        pluginQueue = Task {
+            await earlier?.value
             do {
                 let result = try await dashboard.authorizedClient(connection: connection).setPlugin(plugin.short, enabled: enabled, approved: approved)
                 if result == .needsApproval {
@@ -405,11 +413,23 @@ final class SystemModel {
                 pluginMarket = try await catalog
                 _ = await installed
             }
-            marketError = nil
+            setMarketError(nil, kind)
         } catch is CancellationError {
             return
         } catch {
-            marketError = (error as? KomariError) ?? .transport(error.localizedDescription)
+            setMarketError((error as? KomariError) ?? .transport(error.localizedDescription), kind)
+        }
+    }
+
+    /// 两个市场的出错分开记，一个没拉下来不影响另一个。
+    func marketError(_ kind: MarketKind) -> KomariError? {
+        kind == .theme ? themeMarketError : pluginMarketError
+    }
+
+    private func setMarketError(_ error: KomariError?, _ kind: MarketKind) {
+        switch kind {
+        case .theme: themeMarketError = error
+        case .plugin: pluginMarketError = error
         }
     }
 

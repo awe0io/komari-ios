@@ -51,7 +51,8 @@ struct ServerStyleSheet: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(color.title)
-                            .accessibilityAddTraits(style.color == color ? .isSelected : [])
+                            // 用国旗时颜色不起作用，界面上也不高亮，读屏也不说“已选”
+                            .accessibilityAddTraits(style.symbol != nil && style.color == color ? .isSelected : [])
                         }
                     }
                     .padding(.vertical, 6)
@@ -107,7 +108,7 @@ struct ServerStyleSheet: View {
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(symbol == nil ? "用国旗" : symbol!)
+        .accessibilityLabel(symbol.map(ServerStyle.symbolTitle) ?? "用国旗")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

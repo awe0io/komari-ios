@@ -52,6 +52,18 @@ struct ServerStyle: Codable, Hashable {
         "gamecontroller", "film", "music.note", "photo", "message", "envelope",
         "cart", "flask", "hammer", "leaf", "flame", "star",
     ]
+
+    /// 读屏时念的中文名，不念 SF Symbol 的英文内部名。
+    static func symbolTitle(_ symbol: String) -> String {
+        [
+            "server.rack": "机架", "cpu": "处理器", "memorychip": "内存", "externaldrive": "硬盘",
+            "network": "网络", "globe.asia.australia": "地球", "cloud": "云", "bolt": "闪电",
+            "lock.shield": "盾牌", "house": "房子", "building.2": "大楼", "briefcase": "公文包",
+            "gamecontroller": "游戏手柄", "film": "电影", "music.note": "音乐", "photo": "照片",
+            "message": "消息", "envelope": "信封", "cart": "购物车", "flask": "烧瓶",
+            "hammer": "锤子", "leaf": "叶子", "flame": "火焰", "star": "星星",
+        ][symbol] ?? "图标"
+    }
 }
 
 /// 服务器的小图标：设了符号就是彩色圆角方块，没设就是国旗。
