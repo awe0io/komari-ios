@@ -167,9 +167,17 @@
 <script>
 (function () {
   "use strict";
-  var API = "/api/komari-app";
+  // 面板可能挂在反向代理的子路径下（如 https://example.com/monitor）：
+  // 本页在 <子路径>/api/admin/plugin/komari-app/pages/pair.html，从这里反推面板根地址
+  var BASE = (function () {
+    var match = /^(.*?)\/api\/(?:admin\/)?plugin\//.exec(location.pathname);
+    return match ? match[1].replace(/\/+$/, "") : "";
+  })();
+  var ORIGIN = location.origin + BASE;
+  var API = BASE + "/api/komari-app";
   var STORAGE_KEY = "komari-app.address";
-  var state = { code: null, expires: 0, sitename: "Komari", timer: null, poll: null, done: false };
+  // id 是轮询用的另一个随机数：轮询地址里不放能兑换的绑定码
+  var state = { code: null, id: null, expires: 0, sitename: "Komari", timer: null, poll: null, done: false };
   var $ = function (id) { return document.getElementById(id); };
 
   // MARK: - 请求
@@ -200,21 +208,21 @@
 
   function address() {
     var value = ($("address").value || "").trim().replace(/\/+$/, "");
-    return value || location.origin;
+    return value || ORIGIN;
   }
 
   function setupAddress() {
     var input = $("address");
-    input.value = localStorage.getItem(STORAGE_KEY) || location.origin;
+    input.value = localStorage.getItem(STORAGE_KEY) || ORIGIN;
     var sync = function () {
-      var custom = address() !== location.origin;
+      var custom = address() !== ORIGIN;
       $("useOrigin").hidden = !custom;
       if (custom) localStorage.setItem(STORAGE_KEY, address()); else localStorage.removeItem(STORAGE_KEY);
       render();
     };
     input.addEventListener("input", sync);
-    $("useOrigin").addEventListener("click", function () { input.value = location.origin; sync(); });
-    $("useOrigin").hidden = address() === location.origin;
+    $("useOrigin").addEventListener("click", function () { input.value = ORIGIN; sync(); });
+    $("useOrigin").hidden = address() === ORIGIN;
   }
 
   // MARK: - 二维码
@@ -270,11 +278,16 @@
   function newCode() {
     clearInterval(state.timer);
     clearInterval(state.poll);
+    // 换码时旧二维码立刻作废（已绑定的不受影响）
+    var replace = state.done ? null : state.id;
     state.done = false;
+    state.code = null;
+    state.id = null;
     overlay('<div class="sub">正在生成…</div>');
     setStatus("");
-    api("POST", "/pair").then(function (data) {
+    api("POST", "/pair", replace ? { replace: replace } : {}).then(function (data) {
       state.code = data.code;
+      state.id = data.id;
       state.expires = Date.parse(data.expires_at);
       state.sitename = data.sitename || "Komari";
       render();
@@ -313,8 +326,10 @@
   }
 
   function poll() {
-    if (!state.code || state.done) return;
-    api("GET", "/pair?code=" + encodeURIComponent(state.code)).then(function (data) {
+    if (!state.id || state.done) return;
+    var id = state.id;
+    api("GET", "/pair?id=" + encodeURIComponent(id)).then(function (data) {
+      if (id !== state.id || state.done) return;
       if (data.status === "claimed") {
         state.done = true;
         clearInterval(state.timer);
@@ -403,6 +418,17 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
     });
   }
+
+  // 关掉页面时作废没用掉的码
+  window.addEventListener("pagehide", function () {
+    if (!state.id || state.done) return;
+    try {
+      fetch(API + "/pair/cancel", {
+        method: "POST", credentials: "same-origin", keepalive: true,
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: state.id })
+      });
+    } catch (_) {}
+  });
 
   document.addEventListener("visibilitychange", function () {
     if (!document.hidden && !state.done && state.code && state.expires > Date.now()) poll();
