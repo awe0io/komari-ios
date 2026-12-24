@@ -492,14 +492,14 @@ struct PairingView: View {
     private var button: some View {
         switch phase {
         case .confirming:
-            VStack(spacing: 4) {
+            VStack(spacing: 12) {
                 Button("添加") {
                     phase = .working
                     attempt += 1
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 Button("取消") { dismiss() }
-                    .frame(minHeight: 44)
+                    .buttonStyle(SecondaryButtonStyle())
             }
         case .working:
             Button("完成") {}
