@@ -280,6 +280,25 @@ struct PrimaryButtonStyle: ButtonStyle {
     }
 }
 
+/// 主要按钮下面的第二个选项：和 `PrimaryButtonStyle` 一样大，浅强调色底、强调色字，不用玻璃，主次一眼分清。
+struct SecondaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(Palette.accent)
+            .lineLimit(1)
+            .padding(.horizontal, 24)
+            .frame(minWidth: 220, minHeight: 44)
+            .background(Palette.accent.opacity(0.14), in: Capsule())
+            .contentShape(Capsule())
+            .opacity(!isEnabled ? 0.4 : configuration.isPressed ? 0.6 : 1)
+            .motion(Motion.quick, value: configuration.isPressed)
+            .frame(maxWidth: .infinity)
+    }
+}
+
 private struct PrimaryCapsule: ViewModifier {
     var enabled: Bool
 
